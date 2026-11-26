@@ -1,0 +1,874 @@
+package com.torapp.data
+
+import android.content.Context
+import com.torapp.engine.FilePriority
+import com.torapp.engine.TorrentDetail
+import com.torapp.engine.TorrentEngine
+import com.torapp.engine.TorrentEvent
+import com.torapp.engine.TorrentFileEntry
+import com.torapp.engine.TorrentTracker
+import com.torapp.engine.TrackerState
+import com.torapp.service.DownloadService
+import com.torapp.core.debrid.DebridProvider
+import com.torapp.core.debrid.DebridResolution
+import com.torapp.core.magnet.parseInput
+import com.torapp.core.net.percentEncode
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+class DownloadRepository(
+    private val context: Context,
+    private val settings: SettingsStore,
+    private val engine: TorrentEngine,
+    private val stateStore: StateStore = StateStore(context.filesDir),
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val _downloads = MutableStateFlow<List<DownloadRecord>>(emptyList())
+    val downloads: StateFlow<List<DownloadRecord>> = _downloads.asStateFlow()
+
+    private val _history = MutableStateFlow<List<HistoryRecord>>(emptyList())
+    val history: StateFlow<List<HistoryRecord>> = _history.asStateFlow()
+
+    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+    private var ticker: Job? = null
+    private var persistJob: Job? = null
+    @Volatile
+    private var appForeground = false
+
+    private val directJobs = ConcurrentHashMap<String, Job>()
+    private val directClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    fun onAppForeground() {
+        appForeground = true
+        ensureService()
+    }
+
+    fun onAppBackground() {
+        appForeground = false
+    }
+
+    fun start() {
+        scope.launch {
+            engine.events.collect { onEngineEvent(it) }
+        }
+        // The native session is opened lazily: restore() or the first add()
+        // starts it only when something can transfer, so a history-only launch
+        // does not pay libtorrent's native init and class-loading cost.
+        scope.launch(Dispatchers.IO) { restore() }
+    }
+
+    private suspend fun restore() {
+        val storedHistory = stateStore.loadHistory()
+        _history.update { current ->
+            (current + storedHistory).distinctBy { it.id }.take(HISTORY_MAX)
+        }
+        // A magnet handed in by the launch intent can arrive before this IO
+        // restore lands. Merge instead of overwriting so it is never lost.
+        val stored = stateStore.loadDownloads().distinctBy { it.id }
+        val merged = (_downloads.value + stored).distinctBy { it.id }
+        val max = settings.current.maxDownloads
+        var active = 0
+        val restored = merged.map { record ->
+            val normalized = record.copy(speed = 0, peers = 0, etaSeconds = null)
+            when (normalized.status) {
+                DownloadStatus.DOWNLOADING -> {
+                    if (max <= 0 || active < max) {
+                        active++
+                        normalized
+                    } else {
+                        normalized.copy(status = DownloadStatus.QUEUED)
+                    }
+                }
+                else -> normalized
+            }
+        }
+        _downloads.value = restored
+        for (record in restored.filter { it.status == DownloadStatus.DOWNLOADING }) {
+            if (record.kind == DownloadKind.DEBRID) {
+                startDirect(record, targetFor(record))
+            } else {
+                startEngine(record)
+            }
+        }
+        ensureService()
+        ensureTicker()
+        schedulePersist()
+    }
+
+    fun addMagnet(input: String): Boolean {
+        val parsed = parseInput(input) ?: return false
+        add(parsed.infoHash, parsed.name, parsed.magnet, source = null)
+        return true
+    }
+
+    /**
+     * Start a direct HTTP download after a manual debrid resolution. The
+     * record uses the same Downloads/Library surfaces as a torrent.
+     */
+    fun addDebridDownload(
+        provider: DebridProvider,
+        magnet: String,
+        resolution: DebridResolution,
+    ) {
+        val id = "debrid-${provider.name.lowercase()}-${resolution.torrentId}-${resolution.file.id}"
+        if (_downloads.value.any { it.id == id } || _history.value.any { it.id == id }) {
+            _notices.tryEmit("Already added: ${resolution.file.name}")
+            return
+        }
+        val dir = settings.ensureDownloadDir()
+        val target = uniqueFile(dir, resolution.file.name)
+        val record = DownloadRecord(
+            id = id,
+            name = resolution.file.name,
+            magnet = magnet,
+            dir = dir.absolutePath,
+            status = DownloadStatus.DOWNLOADING,
+            totalBytes = resolution.file.bytes,
+            filePaths = listOf(target.name),
+            kind = DownloadKind.DEBRID,
+            directUrl = resolution.directUrl,
+            provider = provider.label(),
+        )
+        _downloads.update { it + record }
+        startDirect(record, target)
+        ensureService()
+        schedulePersist()
+        _notices.tryEmit("Debrid download: ${record.name}")
+    }
+
+    fun add(
+        id: String,
+        name: String,
+        magnet: String,
+        source: String?,
+        sizeBytes: Long = 0,
+    ) {
+        val existing = _downloads.value.firstOrNull { it.id == id }
+        if (existing != null) {
+            if (existing.status == DownloadStatus.FAILED) retry(id)
+            else _notices.tryEmit("Already in downloads")
+            return
+        }
+        val dir = settings.ensureDownloadDir().absolutePath
+        val max = settings.current.maxDownloads
+        val start = max <= 0 || activeCount() < max
+        val record = DownloadRecord(
+            id = id,
+            name = name,
+            magnet = magnet,
+            source = source,
+            dir = dir,
+            status = if (start) DownloadStatus.DOWNLOADING else DownloadStatus.QUEUED,
+            totalBytes = sizeBytes,
+            addedAt = System.currentTimeMillis(),
+        )
+        _downloads.update { it + record }
+        if (start) startEngine(record)
+        schedulePersist()
+        ensureService()
+        ensureTicker()
+        _notices.tryEmit("Added: $name")
+    }
+
+    fun pause(id: String) {
+        val record = _downloads.value.firstOrNull { it.id == id } ?: return
+        if (record.status != DownloadStatus.DOWNLOADING && record.status != DownloadStatus.QUEUED) return
+        if (record.kind == DownloadKind.DEBRID) {
+            directJobs[id]?.cancel()
+            updateRecord(id) {
+                it.copy(status = DownloadStatus.PAUSED, speed = 0, etaSeconds = null)
+            }
+            ensureService()
+            return
+        }
+        if (record.status == DownloadStatus.DOWNLOADING) engine.pause(id)
+        updateRecord(id) {
+            it.copy(
+                status = DownloadStatus.PAUSED,
+                speed = 0,
+                peers = 0,
+                etaSeconds = null,
+            )
+        }
+        promote()
+    }
+
+    fun resume(id: String) {
+        val record = _downloads.value.firstOrNull { it.id == id } ?: return
+        if (record.status != DownloadStatus.PAUSED) return
+        if (record.kind == DownloadKind.DEBRID) {
+            val updated = updateRecord(id) {
+                it.copy(status = DownloadStatus.DOWNLOADING, error = null)
+            }
+            if (updated != null) startDirect(updated, targetFor(updated))
+            ensureService()
+            return
+        }
+        val max = settings.current.maxDownloads
+        val start = max <= 0 || activeCount() < max
+        val updated = updateRecord(id) {
+            it.copy(status = if (start) DownloadStatus.DOWNLOADING else DownloadStatus.QUEUED, error = null)
+        }
+        if (start && updated != null) {
+            startEngine(updated)
+            ensureTicker()
+        }
+        ensureService()
+    }
+
+    fun cancel(id: String) {
+        val record = _downloads.value.firstOrNull { it.id == id } ?: return
+        if (record.kind == DownloadKind.DEBRID) {
+            directJobs[id]?.cancel()
+            runCatching { targetFor(record).delete() }
+            _downloads.update { list -> list.filterNot { it.id == id } }
+            schedulePersist()
+            ensureService()
+            return
+        }
+        if (_downloads.value.none { it.id == id }) return
+        engine.remove(id)
+        _downloads.update { list -> list.filterNot { it.id == id } }
+        schedulePersist()
+        promote()
+    }
+
+    fun retry(id: String) {
+        val record = _downloads.value.firstOrNull { it.id == id } ?: return
+        if (record.status != DownloadStatus.FAILED) return
+        if (record.kind == DownloadKind.DEBRID) {
+            val updated = updateRecord(id) {
+                it.copy(status = DownloadStatus.DOWNLOADING, error = null, speed = 0, etaSeconds = null)
+            }
+            if (updated != null) startDirect(updated, targetFor(updated))
+            ensureService()
+            return
+        }
+        val max = settings.current.maxDownloads
+        val start = max <= 0 || activeCount() < max
+        val updated = updateRecord(id) {
+            it.copy(
+                status = if (start) DownloadStatus.DOWNLOADING else DownloadStatus.QUEUED,
+                error = null,
+                speed = 0,
+                peers = 0,
+                etaSeconds = null,
+            )
+        }
+        if (start && updated != null) {
+            startEngine(updated)
+            ensureTicker()
+        }
+        ensureService()
+    }
+
+    fun removeHistory(id: String, deleteFiles: Boolean) {
+        val record = _history.value.firstOrNull { it.id == id } ?: return
+        engine.remove(id)
+        _history.update { list -> list.filterNot { it.id == id } }
+        scope.launch { stateStore.saveHistory(_history.value) }
+        if (deleteFiles) {
+            if (record.provider != null) {
+                record.filePaths.forEach { path ->
+                    runCatching { File(record.dir, path).delete() }
+                }
+            } else {
+                scope.launch(Dispatchers.IO) { deleteData(record.dir, record.name) }
+            }
+        }
+    }
+
+    fun clearHistory(deleteFiles: Boolean) {
+        val records = _history.value
+        records.forEach { engine.remove(it.id) }
+        _history.value = emptyList()
+        scope.launch { stateStore.saveHistory(emptyList()) }
+        if (deleteFiles) {
+            scope.launch(Dispatchers.IO) {
+                records.forEach { deleteData(it.dir, it.name) }
+            }
+        }
+    }
+
+    fun shutdown() {
+        directJobs.values.forEach { it.cancel() }
+        persistJob?.cancel()
+        persistNow()
+        engine.stop()
+        scope.cancel()
+    }
+
+    /**
+     * Resolve one playable file for the local HTTP server. Completed history
+     * items are assumed complete (libtorrent verified them); active downloads
+     * report a contiguous available prefix from the piece bitfield.
+     */
+    fun streamEntry(id: String, mediaIndex: Int): StreamEntry? {        val download = _downloads.value.firstOrNull { it.id == id }
+        val history = _history.value.firstOrNull { it.id == id }
+        if (download == null && history == null) return null
+        val dir = download?.dir ?: history!!.dir
+        val paths = download?.filePaths ?: history!!.filePaths
+        val displayName = history?.name ?: download!!.name
+        val media = mediaPaths(dir, paths, displayName)
+        val selected = media.getOrNull(mediaIndex) ?: return null
+        val file = File(dir, selected.path)
+        if (!file.isFile) return null
+        val complete = history != null
+        val availability = if (complete) null else engine.fileAvailability(id, selected.torrentIndex)
+        val size = when {
+            complete -> file.length().takeIf { it > 0 } ?: selected.size
+            availability != null && availability.totalBytes > 0 -> availability.totalBytes
+            else -> selected.size
+        }
+        if (size <= 0) return null
+        val available = if (complete) {
+            size
+        } else {
+            (availability?.availableBytes ?: 0L).coerceIn(0, size)
+        }
+        return StreamEntry(
+            id = id,
+            mediaIndex = mediaIndex,
+            torrentFileIndex = selected.torrentIndex,
+            file = file,
+            name = file.name,
+            mime = mediaMime(file.name),
+            size = size,
+            available = available,
+            complete = complete,
+        )
+    }
+
+    fun prioritizeStream(id: String, torrentFileIndex: Int, byteOffset: Long) {
+        if (torrentFileIndex < 0) return
+        if (_downloads.value.any { it.id == id }) {
+            engine.prioritizeStream(id, torrentFileIndex, byteOffset)
+        }
+    }
+
+    /** Snapshot for the details screen; falls back to queue/history when no handle is attached. */
+    suspend fun torrentDetails(id: String): TorrentDetail? = withContext(Dispatchers.IO) {
+        engine.details(id) ?: fallbackDetails(id)
+    }
+
+    suspend fun setFilePriorities(id: String, priorities: List<FilePriority>): Boolean =
+        withContext(Dispatchers.IO) {
+            if (priorities.isEmpty()) return@withContext false
+            val ok = engine.setFilePriorities(id, priorities)
+            if (ok) {
+                updateRecord(id) { it.copy(filePriorities = priorities.map { p -> p.ordinal }) }
+            }
+            ok
+        }
+
+    suspend fun replaceTrackers(id: String, urls: List<String>): Boolean =
+        withContext(Dispatchers.IO) {
+            val clean = urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            val ok = engine.replaceTrackers(id, clean)
+            if (ok) updateRecord(id) { it.copy(trackers = clean) }
+            ok
+        }
+
+    suspend fun reannounce(id: String) = withContext(Dispatchers.IO) {
+        engine.reannounce(id)
+    }
+
+    suspend fun recheck(id: String) = withContext(Dispatchers.IO) {
+        engine.recheck(id)
+    }
+
+    private fun fallbackDetails(id: String): TorrentDetail? {
+        val download = _downloads.value.firstOrNull { it.id == id }
+        val history = _history.value.firstOrNull { it.id == id }
+        val name = download?.name ?: history?.name ?: return null
+        val dir = download?.dir ?: history?.dir ?: ""
+        val paths = download?.filePaths ?: history?.filePaths ?: emptyList()
+        val files = paths.mapIndexed { index, path ->
+            val file = File(path)
+            val size = file.length()
+            TorrentFileEntry(
+                index = index,
+                name = file.name,
+                path = path,
+                size = size,
+                downloaded = if (history != null) size else 0,
+                priority = FilePriority.NORMAL,
+            )
+        }
+        val total = download?.totalBytes?.takeIf { it > 0 }
+            ?: history?.sizeBytes?.takeIf { it > 0 }
+            ?: files.sumOf { it.size }
+        val downloaded = if (history != null) total else download?.downloadedBytes ?: 0
+        return TorrentDetail(
+            id = id,
+            name = name,
+            infoHash = id,
+            savePath = dir,
+            totalBytes = total,
+            downloadedBytes = downloaded,
+            uploadedBytes = 0,
+            progress = if (total > 0) {
+                (downloaded.toFloat() / total).coerceIn(0f, 1f)
+            } else if (history != null) {
+                1f
+            } else {
+                0f
+            },
+            downloadSpeed = download?.speed ?: 0,
+            uploadSpeed = 0,
+            etaSeconds = download?.etaSeconds,
+            seeders = 0,
+            leechers = 0,
+            connectedSeeders = 0,
+            connectedLeechers = download?.peers ?: 0,
+            shareRatio = 0f,
+            availability = 0f,
+            piecesDone = 0,
+            piecesTotal = 0,
+            pieceLength = 0,
+            state = history?.let { "FINISHED" } ?: download?.status?.name ?: "UNKNOWN",
+            files = files,
+            trackers = download?.trackers.orEmpty().map {
+                TorrentTracker(it, TrackerState.NOT_CONTACTED)
+            },
+            peers = emptyList(),
+            canModify = download != null,
+        )
+    }
+
+    private data class MediaPath(val torrentIndex: Int, val path: String, val size: Long)
+    private fun mediaPaths(dir: String, paths: List<String>, displayName: String): List<MediaPath> {
+        val root = File(dir)
+        val fromPaths = paths.mapIndexedNotNull { index, path ->
+            if (isMediaFile(path)) MediaPath(index, path, File(root, path).length()) else null
+        }
+        if (fromPaths.isNotEmpty()) return fromPaths.sortedByDescending { it.size }
+
+        val base = File(root, displayName)
+        val scanRoot = if (base.isDirectory) base else root
+        return scanRoot.walkTopDown()
+            .maxDepth(3)
+            .filter { it.isFile && isMediaFile(it.name) }
+            .map { MediaPath(-1, it.relativeTo(root).path, it.length()) }
+            .sortedByDescending { it.size }
+            .toList()
+    }
+
+    /** Flush queue and history off the main thread, e.g. when the app backgrounds. */
+    fun persistNow() {
+        val downloads = _downloads.value
+        val history = _history.value
+        scope.launch(Dispatchers.IO) {
+            stateStore.saveDownloads(downloads)
+            stateStore.saveHistory(history)
+        }
+    }
+
+    private fun activeCount(): Int = _downloads.value.count {
+        it.status == DownloadStatus.DOWNLOADING && it.kind == DownloadKind.TORRENT
+    }
+
+    private fun startEngine(record: DownloadRecord) {
+        runCatching {
+            val extra = (settings.current.trackers + record.trackers).distinct()
+            engine.add(
+                record.id,
+                withExtraTrackers(record.magnet, extra),
+                record.dir,
+                settings.current.sequentialDownload,
+            )
+            if (record.trackers.isNotEmpty()) {
+                engine.replaceTrackers(record.id, record.trackers)
+            }
+        }.onFailure { error ->
+            updateRecord(record.id) {
+                it.copy(
+                    status = DownloadStatus.FAILED,
+                    error = error.message ?: error.javaClass.simpleName,
+                    speed = 0,
+                    peers = 0,
+                )
+            }
+        }
+        ensureService()
+    }
+
+    private fun startDirect(record: DownloadRecord, target: File) {
+        if (directJobs[record.id]?.isActive == true) return
+        if (record.directUrl.isBlank()) {
+            updateRecord(record.id) {
+                it.copy(status = DownloadStatus.FAILED, error = "The debrid link is empty.")
+            }
+            return
+        }
+        val job = scope.launch(Dispatchers.IO) { runDirect(record, target) }
+        directJobs[record.id] = job
+        job.invokeOnCompletion { directJobs.remove(record.id) }
+    }
+
+    private suspend fun runDirect(record: DownloadRecord, target: File) {
+        try {
+            val existing = if (target.isFile) target.length() else 0L
+            val request = Request.Builder()
+                .url(record.directUrl)
+                .apply { if (existing > 0) header("Range", "bytes=$existing-") }
+                .build()
+            val call = directClient.newCall(request)
+            currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                val body = response.body ?: throw IOException("Empty response")
+                val append = existing > 0 && response.code == 206
+                if (existing > 0 && !append) target.delete()
+                val startBytes = if (append) existing else 0L
+                val contentLength = body.contentLength()
+                val total = when {
+                    contentLength > 0 -> startBytes + contentLength
+                    record.totalBytes > 0 -> record.totalBytes
+                    else -> 0L
+                }
+                var done = startBytes
+                val started = System.currentTimeMillis()
+                var last = started
+                FileOutputStream(target, append).use { out ->
+                    body.byteStream().use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            out.write(buffer, 0, read)
+                            done += read
+                            val now = System.currentTimeMillis()
+                            if (now - last >= 500) {
+                                val speed = if (now > started) {
+                                    (done - startBytes) * 1000 / (now - started)
+                                } else {
+                                    0
+                                }
+                                updateDirectProgress(record.id, done, total, speed)
+                                last = now
+                            }
+                        }
+                    }
+                }
+                if (total > 0 && done < total) {
+                    throw IOException("Download ended early ($done of $total bytes)")
+                }
+            }
+            completeDirect(record, target)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (currentCoroutineContext().isActive) {
+                updateRecord(record.id) {
+                    it.copy(
+                        status = DownloadStatus.FAILED,
+                        error = e.message ?: "Download failed",
+                        speed = 0,
+                        etaSeconds = null,
+                    )
+                }
+                _notices.tryEmit("Debrid download failed: ${e.message ?: "unknown error"}")
+            }
+        } finally {
+            directJobs.remove(record.id)
+        }
+    }
+
+    private fun updateDirectProgress(id: String, done: Long, total: Long, speed: Long) {
+        _downloads.update { list ->
+            list.map { record ->
+                if (record.id != id) return@map record
+                val effectiveTotal = if (total > 0) total else record.totalBytes
+                val progress = if (effectiveTotal > 0) {
+                    ((done.toDouble() / effectiveTotal) * 100).toInt().coerceIn(0, 100)
+                } else {
+                    record.progress
+                }
+                val eta = if (speed > 0 && effectiveTotal > done) {
+                    (effectiveTotal - done) / speed
+                } else {
+                    null
+                }
+                record.copy(
+                    downloadedBytes = done,
+                    totalBytes = effectiveTotal,
+                    progress = progress,
+                    speed = speed,
+                    etaSeconds = eta,
+                )
+            }
+        }
+        schedulePersist()
+    }
+
+    private fun completeDirect(record: DownloadRecord, target: File) {
+        val size = target.length().takeIf { it > 0 } ?: record.totalBytes
+        val history = HistoryRecord(
+            id = record.id,
+            name = record.name,
+            magnet = record.magnet,
+            source = record.source,
+            dir = record.dir,
+            sizeBytes = size,
+            completedAt = System.currentTimeMillis(),
+            filePaths = listOf(target.name),
+            provider = record.provider,
+        )
+        _history.update { current ->
+            (listOf(history) + current.filterNot { it.id == history.id }).take(HISTORY_MAX)
+        }
+        _downloads.update { list -> list.filterNot { it.id == record.id } }
+        scope.launch { stateStore.saveHistory(_history.value) }
+        schedulePersist()
+        _notices.tryEmit("Downloaded: ${record.name}")
+        promote()
+        ensureService()
+    }
+
+    private fun targetFor(record: DownloadRecord): File =
+        record.filePaths.firstOrNull()?.let { File(record.dir, it) }
+            ?: File(record.dir, record.name)
+
+    private fun uniqueFile(dir: File, rawName: String): File {
+        val safe = rawName.substringAfterLast('/')
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .trim()
+            .ifBlank { "debrid-file" }
+        var candidate = File(dir, safe)
+        if (!candidate.exists()) return candidate
+        val stem = safe.substringBeforeLast('.', safe)
+        val ext = safe.substringAfterLast('.', "")
+        var index = 1
+        while (candidate.exists()) {
+            candidate = File(
+                dir,
+                if (ext.isBlank()) "$stem ($index)" else "$stem ($index).$ext",
+            )
+            index++
+        }
+        return candidate
+    }
+
+    private fun promote() {
+        val max = settings.current.maxDownloads
+        val cap = if (max <= 0) Int.MAX_VALUE else max
+        val toStart = LinkedHashSet<String>()
+        _downloads.update { current ->
+            toStart.clear()
+            var active = current.count {
+                it.status == DownloadStatus.DOWNLOADING && it.kind == DownloadKind.TORRENT
+            }
+            current.map { record ->
+                if (record.status == DownloadStatus.QUEUED && active < cap) {
+                    active++
+                    toStart.add(record.id)
+                    record.copy(status = DownloadStatus.DOWNLOADING)
+                } else {
+                    record
+                }
+            }
+        }
+        if (toStart.isEmpty()) return
+        val byId = _downloads.value.associateBy { it.id }
+        toStart.forEach { id -> byId[id]?.let(::startEngine) }
+        ensureService()
+        schedulePersist()
+        ensureTicker()
+    }
+
+    /** Keep a foreground service alive whenever something can transfer. */
+    private fun ensureService() {
+        // Android 12+ forbids starting a foreground service from the
+        // background. Restore and completion callbacks run off the UI thread,
+        // so only start it while an Activity is visible; onAppForeground()
+        // retries once the user is back.
+        if (!appForeground) return
+        if (_downloads.value.any {
+                it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
+            }
+        ) {
+            runCatching { DownloadService.start(context) }
+        }
+    }
+
+    private fun updateRecord(
+        id: String,
+        transform: (DownloadRecord) -> DownloadRecord,
+    ): DownloadRecord? {
+        var result: DownloadRecord? = null
+        _downloads.update { list ->
+            list.map { record ->
+                if (record.id == id) transform(record).also { result = it } else record
+            }
+        }
+        schedulePersist()
+        return result
+    }
+
+    private fun onEngineEvent(event: TorrentEvent) {
+        when (event) {
+            is TorrentEvent.Metadata -> {
+                val updated = updateRecord(event.id) {
+                    it.copy(
+                        name = event.name.ifBlank { it.name },
+                        totalBytes = if (event.totalBytes > 0) event.totalBytes else it.totalBytes,
+                        filePaths = event.filePaths,
+                    )
+                }
+                val stored = updated?.filePriorities.orEmpty()
+                if (stored.isNotEmpty()) {
+                    val priorities = stored.mapNotNull { FilePriority.entries.getOrNull(it) }
+                    if (priorities.size == stored.size) {
+                        engine.setFilePriorities(event.id, priorities)
+                    }
+                }
+            }
+            is TorrentEvent.Done -> {
+                val record = _downloads.value.firstOrNull { it.id == event.id } ?: return
+                val paths = event.filePaths.ifEmpty { engine.filePaths(event.id) }
+                val history = HistoryRecord(
+                    id = record.id,
+                    name = record.name,
+                    magnet = record.magnet,
+                    source = record.source,
+                    dir = record.dir,
+                    sizeBytes = record.totalBytes,
+                    completedAt = System.currentTimeMillis(),
+                    filePaths = paths,
+                    provider = record.provider,
+                )
+                _history.update { current ->
+                    (listOf(history) + current.filterNot { it.id == history.id }).take(HISTORY_MAX)
+                }
+                _downloads.update { list -> list.filterNot { it.id == event.id } }
+                if (!settings.current.keepSeeding) engine.remove(event.id)
+                scope.launch { stateStore.saveHistory(_history.value) }
+                schedulePersist()
+                _notices.tryEmit("Downloaded: ${record.name}")
+                promote()
+                if (activeCount() == 0 && _downloads.value.none { it.status == DownloadStatus.QUEUED }) {
+                    ticker?.cancel()
+                    ticker = null
+                }
+            }
+            is TorrentEvent.Error -> {
+                updateRecord(event.id) {
+                    it.copy(
+                        status = DownloadStatus.FAILED,
+                        error = event.message,
+                        speed = 0,
+                        peers = 0,
+                        etaSeconds = null,
+                    )
+                }
+                _notices.tryEmit("Download failed: ${event.message}")
+                promote()
+            }
+            is TorrentEvent.State -> Unit
+        }
+    }
+
+    private fun ensureTicker() {
+        if (ticker?.isActive == true) return
+        ticker = scope.launch { tickLoop() }
+    }
+
+    private suspend fun tickLoop() {
+        while (currentCoroutineContext().isActive) {
+            delay(POLL_MS)
+            if (_downloads.value.none {
+                    it.status == DownloadStatus.DOWNLOADING && it.kind == DownloadKind.TORRENT
+                }
+            ) break
+            var changed = false
+            // Update through the flow's atomic update: a completion can remove
+            // a record between the stats read and the write, and assigning a
+            // stale snapshot would resurrect it as a stuck 100% row.
+            _downloads.update { current ->
+                changed = false
+                val updated = current.map { record ->
+                    if (record.status != DownloadStatus.DOWNLOADING ||
+                        record.kind != DownloadKind.TORRENT
+                    ) {
+                        return@map record
+                    }
+                    val stats = engine.stats(record.id) ?: return@map record
+                    changed = true
+                    val total = if (stats.total > 0) stats.total else record.totalBytes
+                    val remaining = (total - stats.downloaded).coerceAtLeast(0)
+                    record.copy(
+                        progress = (stats.progress * 100f).roundToInt().coerceIn(0, 100),
+                        downloadedBytes = stats.downloaded,
+                        totalBytes = total,
+                        speed = stats.speed,
+                        peers = stats.peers,
+                        etaSeconds = if (stats.speed > 0 && remaining > 0) remaining / stats.speed else null,
+                    )
+                }
+                if (changed) updated else current
+            }
+            if (changed) schedulePersist()
+        }
+        ticker = null
+    }
+
+    private fun schedulePersist() {
+        persistJob?.cancel()
+        persistJob = scope.launch {
+            delay(PERSIST_DEBOUNCE_MS)
+            stateStore.saveDownloads(_downloads.value)
+        }
+    }
+
+    private suspend fun deleteData(dir: String, name: String) = withContext(Dispatchers.IO) {
+        val base = File(name.trim()).name
+        if (base.isBlank() || base == "." || base == "..") return@withContext
+        val root = runCatching { File(dir).canonicalFile }.getOrNull() ?: return@withContext
+        val target = runCatching { File(root, base).canonicalFile }.getOrNull() ?: return@withContext
+        if (target.parentFile == root) runCatching { target.deleteRecursively() }
+    }
+
+    private fun withExtraTrackers(magnet: String, extra: List<String>): String {
+        if (extra.isEmpty()) return magnet
+        return magnet + extra.joinToString("") { "&tr=${percentEncode(it)}" }
+    }
+
+    private companion object {
+        const val POLL_MS = 500L
+        const val PERSIST_DEBOUNCE_MS = 300L
+        const val HISTORY_MAX = 500
+    }
+}

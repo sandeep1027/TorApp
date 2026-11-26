@@ -1,0 +1,302 @@
+# TorApp for Android
+
+A native Android replica of [baairon/torlink](https://github.com/baairon/torlink): a curated torrent finder, downloader, library, and player that runs entirely on the device.
+
+This is **not** a port of the Node/Ink application. Android has no Node runtime, and WebTorrent's TCP/UDP engine cannot run in a JavaScript sandbox, so the client is rebuilt around native Android building blocks:
+
+| torlink (desktop) | TorApp |
+|---|---|
+| Ink + React TUI | Kotlin + Jetpack Compose, Material 3 |
+| WebTorrent 3 | **libtorrent4j** (native libtorrent, MIT) |
+| `fetch` source adapters | OkHttp + the same 8 source parsers |
+| `queue.json` / `history.json` | JSON files in app storage + SharedPreferences |
+| WebTorrent file server + player | Just Player handoff + built-in Media3 ExoPlayer + local HTTP stream server |
+| `watch` / `serve` / `files` / `attach` daemons | foreground `DownloadService` + share intents |
+
+The business logic lives in a pure-Kotlin `:core` module with no Android imports so it can be lifted into a Kotlin Multiplatform `commonMain` for the planned iOS client.
+
+---
+
+## Status
+
+**MVP, built and verified on an Android 15 emulator.** The debug APK compiles, packages the native engine, and passed a full device-style smoke test (see below).
+
+### Working
+
+- Parallel search across all 8 curated sources, streamed per-source into the UI
+- Category tabs: All, Games, Movies, TV, Anime
+- Sort cycle (size / seeders / source / added), alive-only filter, text filter
+- Result detail sheet with hash, magnet, size, health, copy, download
+- Magnet paste from the clipboard, and `magnet:` share/VIEW intents
+- Native downloads through libtorrent4j: DHT, trackers, magnets, sequential mode
+- Concurrent-download cap with queued promotion
+- Pause, resume, retry, cancel; progress, speed, peers, ETA
+- Foreground service with a live progress notification
+- Persistent queue and history; interrupted downloads resume on next launch
+- Library with media detection, built-in ExoPlayer playback, multi-file playlists, PiP
+- **Just Player handoff** (`com.brouken.player`) with an automatic built-in Media3 fallback
+- **Local HTTP stream server** on `127.0.0.1` with Range support, a per-run path token, and a foreground Streaming service
+- **Progressive playback**: the requested media file's pieces are prioritized, and the HTTP response stays open while sequential pieces arrive
+- **Torrent details**: Status, Files, Trackers and Peers tabs with a one-second live refresh
+- **Tracker editing**: one announce URL per line, replace + force reannounce; per-file Normal/High/Skip priorities persist across restart
+- **TorBox / Real-Debrid (optional, off by default)**: enable it in Settings, add a provider token, then choose Debrid from a search result
+- Settings: theme, concurrency, sequential download, keep seeding, download folder, extra trackers, preferred player, debrid tokens
+- First-launch legal disclaimer, and a source/health status row
+
+### Emulator smoke test
+
+Run on a Pixel 6 AVD, Android 15 (API 35), x86_64, WHPX acceleration, using the legal **Big Buck Bunny** test torrent.
+
+Verified:
+
+- Cold launch, notification permission prompt, and the first-launch disclaimer
+- 244 latest results, per-source health chips, search for “matrix”, detail sheet, Movies filter, refresh
+- Magnet `VIEW` intent → metadata → download; pause and resume
+- Persistence: force-stop and reinstall resumed the download at 57% from disk
+- Foreground service record: `isForeground=true`, notification id `4101`, title “TorApp”
+- Completion → history → Library → built-in ExoPlayer playback (H.264/MP3) → PiP mode
+- **Just Player v0.220 installed; a completed Big Buck Bunny file streamed over `http://127.0.0.1` and played**
+- Theme switching, settings, and the rebuilt status/stat rows
+
+Found and fixed during the test:
+
+- A native **segfault in `PieceIndexBitfield.getBit`** from an out-of-range piece index / unsynchronized status reads; availability is now bounds-checked and serialized.
+- Restoring an active download tried to start a foreground service from the background (Android 12+ throws). Service start is lifecycle-aware now.
+- The 5-second `startForegroundService` deadline was missed on this slow debug emulator; services are started with `startService` from the foreground and call `startForeground` in `onCreate`.
+- The bottom navigation could disappear when the NavHost route was still null on the first frame.
+- Search parsing ran on the main thread and caused an ANR with 244 results; source parsing and aggregation now run on `Dispatchers.Default`.
+- Download/Library stat rows wrapped or clipped; the “MAG” tag now lives on the size line instead of a narrow action row.
+- The player uses a `TextureView`-backed `PlayerView` for PiP.
+
+Remaining emulator caveats:
+
+- PiP mode activates but the emulator paints the app placeholder instead of the video frame. Verify on a physical device.
+- The notification record exists, but this emulator's quick shade grouped it under “Silent” and did not render the card in the screenshot.
+- Debug cold start is ~30–50 s fresh and ~10–13 s after `cmd package compile -m speed`; the emulator later hit system-wide ANRs (Wellbeing, SafetyHub, TTS, and TorApp). These look like host/emulator load rather than TorApp logic, but a physical-device pass is still required.
+- The final long-lived/priority progressive-stream build was not re-verified before the emulator became unstable.
+- The new torrent-details screen has build/lint coverage but no device smoke test yet.
+
+### Not yet
+
+- Importing a local `.torrent` file (content URI). Magnets and info hashes are supported.
+- SAF folder selection / MediaStore export. Files land in the app-specific external downloads folder.
+- A dedicated seeding manager. The “Keep seeding” setting keeps the libtorrent handle alive after completion, but there is no seed list UI yet.
+- **Progressive playback needs a physical-device verification pass.** It is implemented (piece availability, media-piece prioritization, long-lived HTTP response), and an early iteration played 12 s before the server was hardened. The final long-lived/priority build could not be confirmed end-to-end because the emulator hit system-wide ANRs under load.
+- PiP video content on the emulator: PiP mode activates, but the emulator shows the app placeholder instead of the video frame. The player now uses a `TextureView`; verify on physical hardware.
+- Just Player stream handoff currently forces a fresh task (`CLEAR_TASK`) per request. Switching streams in a running Just Player instance was unreliable on the emulator.
+- Subtitle track selection (ExoPlayer's default subtitle handling still applies).
+- Debrid links are temporary. A restored in-progress debrid download reuses the stored direct URL; if the provider has expired it, the download fails and needs a new resolve. There is no re-resolve-on-retry flow yet.
+- Only the largest video file is selected from a debrid torrent; no multi-file selection or cached-only mode yet.
+- No live provider smoke test was run without credentials. The client request/parse paths are covered by unit tests, and tokens are stored in local `SharedPreferences` rather than encrypted storage.
+- Debrid actions are manual by design; ordinary magnet downloads do not call a provider automatically.
+- Release signing, F-Droid metadata, and a Play-safe source set.
+- The iOS client. The shared core is ready; the UI and engine implementations are not.
+
+---
+
+## Build
+
+Requirements: JDK 17+, Android SDK with platform 35 and build-tools 35.0.0.
+
+```sh
+# Create local.properties with your SDK path if Gradle cannot find it:
+# sdk.dir=/path/to/Android/Sdk
+
+./gradlew :core:test          # 26 unit tests
+./gradlew :app:assembleDebug  # debug APK
+./gradlew :app:lintDebug      # Android lint
+```
+
+APK output:
+
+```
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+Install on a connected device:
+
+```sh
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+The debug APK is ~53 MB because it packages `libtorrent4j.so` for `arm64-v8a` and `x86_64`. A release build with ABI splits or an App Bundle will be much smaller.
+
+---
+
+## Architecture
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│ :app  (Android)                                                  │
+│                                                                  │
+│  MainActivity ── share/VIEW intents ──┐                          │
+│  Compose UI (Search/Downloads/Library/Player/Settings)           │
+│        │                              │                          │
+│        ▼                              ▼                          │
+│  ViewModels ───────────────────► DownloadRepository              │
+│        │                              │        │                 │
+│        │                              │        ├─ StateStore (JSON)
+│        │                              │        └─ DownloadService (FGS)
+│        │                              ▼                          │
+│        │                       TorrentEngine interface           │
+│        │                              │                          │
+│        │                              ▼                          │
+│        │                       LibtorrentEngine ── libtorrent4j  │
+│        │                                                         │
+│        └─ SearchCache / SourceRegistry ──► OkHttpHttpFetcher     │
+│                                                                  │
+├──────────────────────────────────────────────────────────────────┤
+│ :core  (pure Kotlin/JVM, no Android imports)                     │
+│                                                                  │
+│  model/     TorrentResult, SourceId, SearchCategory              │
+│  magnet/    buildMagnet, parseMagnet, trackers, base32           │
+│  net/       HttpFetcher, RetryingHttpFetcher, percent encoding   │
+│  source/    FitGirl, YTS, TPB, EZTV, Nyaa, SubsPlease,           │
+│             BitTorrented, SourceRegistry                         │
+│  search/    SearchService, SearchCache, dedupe, sort, filter     │
+│  format/    bytes, speed, ETA, relative dates, text hygiene      │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+### Search flow
+
+1. `SearchViewModel` launches one coroutine per source.
+2. Each source calls `SearchCache.search`, which adds a 5-minute TTL and a 100-entry cap.
+3. Sources parse their own API/RSS format with `HttpFetcher`; `RetryingHttpFetcher` retries transient HTTP failures with jittered backoff and refuses a `Retry-After` longer than the cap.
+4. Results are folded by info hash (`dedupeResults`): the healthiest row wins, and the losing rows' announce lists, `numFiles`, and `added` fields are merged in.
+5. `defaultOrder` sorts by seeders then newest. The UI applies the selected category, alive-only filter, text filter, and sort cycle.
+6. Per-source loading/error/timeout state is surfaced in the status row; one dead source never blocks the others.
+
+Source-specific behavior is intentionally preserved from torlink:
+
+- **YTS** tries `yts.mx`, `yts.am`, then `yts.rs`.
+- **TPB** handles apibay's single “no results” sentinel and filters movie/TV categories.
+- **EZTV** has no text query, so it builds a cached recent index, matches names, then fetches matched shows by `imdb_id`.
+- **Nyaa** and **FitGirl** are RSS/XML parsers; FitGirl goes three pages deep for relevance.
+- **SubsPlease** picks 1080p → 720p → 480p.
+- **BitTorrented** requires at least 3 characters and limits to video.
+
+### Download flow
+
+1. `DownloadRepository.add` creates a `DownloadRecord` and either starts it or queues it against `maxDownloads`.
+2. `LibtorrentEngine.add` opens a libtorrent session (once per process) and adds the magnet with optional sequential download.
+3. libtorrent alerts are mapped to `TorrentEvent.Metadata` / `Done` / `Error` / `State`.
+4. A 500 ms ticker updates progress, speed, peers, and ETA on active records; state is persisted with a 300 ms debounce.
+5. On `Done`, the record moves to history, file paths are captured, and the handle is either kept for seeding or removed according to the setting. Queue updates are atomic, so a finishing download cannot be resurrected by the stats ticker.
+6. `DownloadService` runs as a `dataSync` foreground service and mirrors the queue into an ongoing notification. It starts on add/resume/restore and stops when nothing is active or queued.
+7. Queue and history are merged during restore, so a magnet delivered by the launch intent before the IO load finishes is not lost.
+8. The native libtorrent session is opened lazily: a history-only launch does not load the native library or start the engine.
+9. The details screen (`torrent/{id}`) polls `repository.torrentDetails` every second. Tracker edits and file priorities are applied to the live handle and stored on `DownloadRecord`, so they are restored with the queue.
+
+### Streaming flow
+
+1. The preferred-player setting chooses Just Player, with an automatic fallback to the built-in Media3 player.
+2. `StreamServer.urlFor(id)` starts a **loopback-only** HTTP server on a random port with a random path token and returns `http://127.0.0.1:<port>/s/<token>/<id>/<mediaIndex>/<file>`.
+3. `StreamService` keeps the process alive with a foreground “Streaming to player” notification while the external player is consuming the stream.
+4. Completed history items are served in full. For an active download, `fileAvailability` reads libtorrent’s piece bitfield and reports the contiguous downloaded prefix.
+5. A range request beyond that prefix calls `prioritizeStream` (the media file’s piece range is moved to the front of the sequential download) and waits for pieces. The HTTP response stays open and writes chunks as they arrive, rather than returning a short range or a 503.
+6. GET/HEAD and single `Range` requests are supported. The server survives because `StreamService` is foreground; it stops after five idle minutes or from its Stop action.
+
+### Debrid flow
+
+1. Open **Settings → Debrid** and enable **Enable Debrid**. It is off by default, so no provider UI or API calls are exposed until you turn it on.
+2. Add a TorBox API key and/or a Real-Debrid private API token, then save.
+3. Open a search result and tap **Debrid**. The dialog only lists providers with a configured token.
+4. Choose **Stream** to resolve the magnet to a direct HTTP URL and open Just Player; if Just Player is unavailable, the built-in player opens a direct-URL route.
+5. Choose **Download** to resolve the largest video file and write it to the normal download folder with a resumable HTTP download. It appears in Downloads and completes into Library with a TorBox/Real-Debrid label.
+6. No provider call is made for a normal magnet download. Tokens are stored in local `SharedPreferences` and are sent only to the provider selected for the action.
+
+TorBox uses multipart `createtorrent`, polls `mylist`, then `requestdl`. Real-Debrid uses `addMagnet`, `torrents/info`, `selectFiles` for the chosen file, and `unrestrict/link`.
+
+### Storage
+
+`StateStore` writes `queue.json` and `history.json` under the app's `files/state/` directory using a temp-file rename. Settings live in `SharedPreferences`. Torrent files download to:
+
+```
+/storage/emulated/0/Android/data/com.torapp/files/Download
+```
+
+This needs no storage permission. A SAF/MediaStore export flow is the next storage milestone.
+
+### Android platform notes
+
+- `minSdk 26`, `compileSdk`/`targetSdk 35`.
+- `POST_NOTIFICATIONS` is requested on Android 13+; the foreground service still runs if it is denied, but the notification may be hidden.
+- The service declares `foregroundServiceType="dataSync"`. Android 15 limits `dataSync` foreground services to roughly six hours per 24 hours; a production seeding client should add a user-visible “keep running” path or use a different service type where policy allows.
+- The bundled `libtorrent4j.so` is libtorrent4j 2.1.0-35. It was built before Android's 16 KB page-size requirement; verify it loads on a 16 KB page-size Android 15+ device, or rebuild the native artifact.
+- PiP is enabled for the player (`supportsPictureInPicture`).
+- The app is distributed by sideload/F-Droid. Google Play would reject the curated piracy indexes; a Play-safe build would need a different source list.
+- The APK has been launched on the Pixel 6 API 35 emulator; the manual smoke test covers the core flows and torrent details. Debrid provider calls are covered by request/parse unit tests, not a live credentialed test.
+
+---
+
+## Module details
+
+### `:core`
+
+Pure Kotlin/JVM. No Android types. This is the piece intended to move to KMP.
+
+- `model/` — enums and data classes shared by every layer
+- `magnet/` — magnet construction/parsing, base32 info hashes, tracker merging
+- `net/` — `HttpFetcher`, retrying wrapper, percent encoding, `HttpException`
+- `source/` — one adapter per index and the registry that orders them
+- `search/` — concurrent `SearchService`, TTL cache, dedupe, sort, filter
+- `format/` — display formatting and terminal/control-character hygiene
+
+`HttpFetcher` is the only platform seam in `:core`. On Android it is OkHttp; on iOS it becomes Ktor or `URLSession`.
+
+### `:app`
+
+- `data/` — settings, JSON state, OkHttp fetcher, download repository, media-file resolution
+- `engine/` — `TorrentEngine` contract and the libtorrent4j implementation
+- `service/` — foreground download service and notification
+- `ui/` — theme, navigation, ViewModels, five screens, shared components
+
+`TorrentEngine` is deliberately an interface. Android uses libtorrent4j; a future iOS target would implement it with a Swift/C++ libtorrent binding while keeping the queue and UI contracts.
+
+---
+
+## Tests
+
+26 unit tests in `:core`:
+
+- magnet build/parse, base32, tracker merge, bare info hashes
+- dedupe winner/merge behavior
+- sort cycle and comparators
+- alive-only filter respecting sources that do not report health
+- text-filter scoring
+- parser fixtures for YTS, TPB, EZTV, Nyaa, SubsPlease, BitTorrented, FitGirl
+- concurrent search: per-source timeout, HTTP error code, category selection, exit code
+- TorBox multipart create/poll/request-link and Real-Debrid add/select/unrestrict parsing
+
+```sh
+./gradlew :core:test
+```
+
+There are no instrumentation tests yet. The emulator was used for a manual smoke test; live debrid calls require user-provided provider tokens.
+
+---
+
+## iOS path
+
+The `:core` module is written to become Kotlin Multiplatform `commonMain`:
+
+1. Move `core/src/main/kotlin` to `core/src/commonMain/kotlin`; keep `HttpFetcher` as the expect/actual seam.
+2. Replace the few JVM conveniences (`System.currentTimeMillis`, `String.format`) with injectable clocks/format helpers.
+3. Build a SwiftUI app for the UI.
+4. Implement `TorrentEngine` with a libtorrent C++/Swift wrapper (libtorrent4j is JVM-only). `VLCKit` or `AVPlayer` handles playback.
+5. Reuse the source adapters, magnet helpers, queue model, dedupe/sort/filter, and JSON state.
+6. Port the loopback HTTP stream server and use it with AVPlayer/VLCKit. **Just Player is Android-only**, so the iOS client uses the built-in player path.
+
+---
+
+## Legal and privacy
+
+- TorApp does not host, upload, or index content. It queries public indexes and participates in the BitTorrent swarm directly.
+- Downloading or sharing copyrighted material may be illegal where you live. The first-launch dialog and the About card say this explicitly.
+- No analytics, accounts, or central server. Sources see the requests the app makes; peers see the swarm traffic.
+- The stream server binds `127.0.0.1` only, uses a random port and a per-run path token, and is not exposed to the LAN.
+- [Just Player](https://github.com/moneytoo/Player) is a separate app by moneytoo, released under the Unlicense. TorApp does not bundle or modify it; if it is not installed, the built-in Media3 player is used.
+- The build is intended for personal sideloading/F-Droid, not Google Play.
+
+This project is a replica inspired by [torlink](https://github.com/baairon/torlink), which is MIT licensed. The Android implementation is original Kotlin/Compose code.

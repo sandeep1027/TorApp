@@ -1,0 +1,357 @@
+package com.torapp.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import androidx.navigation.NavType
+import com.torapp.TorApp
+import com.torapp.data.DownloadStatus
+import com.torapp.data.PlayerPreference
+import com.torapp.data.ThemeMode
+import com.torapp.stream.JustPlayer
+import com.torapp.stream.StreamService
+import com.torapp.ui.screens.DownloadsScreen
+import com.torapp.ui.screens.LibraryScreen
+import com.torapp.ui.screens.PlayerScreen
+import com.torapp.ui.screens.SearchScreen
+import com.torapp.ui.screens.SettingsScreen
+import com.torapp.ui.screens.TorrentDetailsScreen
+import com.torapp.ui.theme.TorAppTheme
+import kotlinx.coroutines.launch
+
+private data class Tab(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+)
+
+private val TABS = listOf(
+    Tab("search", "Search", Icons.Rounded.Search),
+    Tab("downloads", "Downloads", Icons.Rounded.Download),
+    Tab("library", "Library", Icons.Rounded.VideoLibrary),
+    Tab("settings", "Settings", Icons.Rounded.Settings),
+)
+
+@Composable
+fun TorAppRoot() {
+    val context = LocalContext.current
+    val container = remember {
+        (context.applicationContext as TorApp).container
+    }
+    val settings by container.settings.settings.collectAsStateWithLifecycle()
+    val disclaimerAccepted by container.settings.disclaimerAccepted.collectAsStateWithLifecycle()
+    val darkTheme = when (settings.theme) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+    }
+
+    TorAppTheme(darkTheme = darkTheme) {
+        val navController = rememberNavController()
+        val snackbarHostState = remember { SnackbarHostState() }
+        val scope = rememberCoroutineScope()
+        val factory = remember(container) { AppViewModelFactory(container) }
+        val justPlayerInstalled = remember { JustPlayer.isInstalled(context) }
+        val preferJustPlayer =
+            settings.playerPreference == PlayerPreference.JUST_PLAYER && justPlayerInstalled
+
+        val openExternalStream: (String) -> Boolean = { id ->
+            val url = container.streamServer.urlFor(id, 0)
+            if (url == null) {
+                scope.launch { snackbarHostState.showSnackbar("No playable file yet") }
+                false
+            } else {
+                StreamService.start(context)
+                val mime = container.repository.streamEntry(id, 0)?.mime ?: "video/*"
+                val opened = JustPlayer.open(context, url, mime)
+                if (!opened) {
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Just Player isn't installed")
+                    }
+                }
+                opened
+            }
+        }
+        val playItem: (String) -> Unit = { id ->
+            if (preferJustPlayer && openExternalStream(id)) {
+                Unit
+            } else {
+                navController.navigate("player/$id")
+            }
+        }
+        val streamItem: (String) -> Unit = { id ->
+            if (preferJustPlayer && openExternalStream(id)) {
+                Unit
+            } else {
+                navController.navigate("stream/$id")
+            }
+        }
+        val playDebridUrl: (String, String) -> Unit = { url, title ->
+            val opened = preferJustPlayer && JustPlayer.open(context, url)
+            if (!opened) {
+                navController.navigate(
+                    "direct?url=${Uri.encode(url)}&title=${Uri.encode(title)}",
+                )
+            }
+        }
+
+        val searchVm: SearchViewModel = viewModel(factory = factory)
+        val downloadsVm: DownloadsViewModel = viewModel(factory = factory)
+        val settingsVm: SettingsViewModel = viewModel(factory = factory)
+
+        val downloads by downloadsVm.downloads.collectAsStateWithLifecycle()
+        val activeCount = downloads.count {
+            it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
+        }
+
+        val notificationPermission = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission(),
+        ) {}
+        LaunchedEffect(Unit) {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+
+        LaunchedEffect(container) {
+            container.repository.notices.collect { message ->
+                snackbarHostState.showSnackbar(message)
+            }
+        }
+
+        val currentEntry by navController.currentBackStackEntryAsState()
+        val route = currentEntry?.destination?.route
+        // During the first frame the NavHost graph may not have published a
+        // back-stack entry yet (route == null). Show the bar by default so a
+        // cold start never leaves the app without navigation.
+        val showBottomBar = route == null || route in TABS.map { it.route }
+
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                if (showBottomBar) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ) {
+                        TABS.forEach { tab ->
+                            NavigationBarItem(
+                                selected = route == tab.route,
+                                onClick = {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                                icon = {
+                                    if (tab.route == "downloads" && activeCount > 0) {
+                                        BadgedBox(badge = {
+                                            Badge { Text(activeCount.toString()) }
+                                        }) {
+                                            Icon(tab.icon, contentDescription = tab.label)
+                                        }
+                                    } else {
+                                        Icon(tab.icon, contentDescription = tab.label)
+                                    }
+                                },
+                                label = { Text(tab.label) },
+                            )
+                        }
+                    }
+                }
+            },
+        ) { padding ->
+            NavHost(
+                navController = navController,
+                startDestination = "search",
+                modifier = Modifier.padding(padding),
+            ) {
+                composable("search") {
+                    SearchScreen(
+                        viewModel = searchVm,
+                        debrid = container.debrid,
+                        debridEnabled = settings.debridEnabled,
+                        onNotice = { message ->
+                            scope.launch { snackbarHostState.showSnackbar(message) }
+                        },
+                        onOpenDownloads = { navController.navigate("downloads") },
+                        onDebridStream = { resolution ->
+                            playDebridUrl(resolution.directUrl, resolution.file.name)
+                        },
+                        onDebridDownload = { resolution, magnet ->
+                            container.repository.addDebridDownload(
+                                provider = resolution.provider,
+                                magnet = magnet,
+                                resolution = resolution,
+                            )
+                            navController.navigate("downloads")
+                        },
+                        onOpenSettings = { navController.navigate("settings") },
+                    )
+                }
+                composable("downloads") {
+                    DownloadsScreen(
+                        viewModel = downloadsVm,
+                        onStream = streamItem,
+                        onDetails = { navController.navigate("torrent/$it") },
+                    )
+                }
+                composable("library") {
+                    LibraryScreen(
+                        viewModel = downloadsVm,
+                        onPlay = playItem,
+                        onStream = streamItem,
+                        onDetails = { navController.navigate("torrent/$it") },
+                        onNotice = { message ->
+                            scope.launch { snackbarHostState.showSnackbar(message) }
+                        },
+                    )
+                }
+                composable("settings") {
+                    SettingsScreen(
+                        viewModel = settingsVm,
+                        onNotice = { message ->
+                            scope.launch { snackbarHostState.showSnackbar(message) }
+                        },
+                    )
+                }
+                composable(
+                    route = "torrent/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                ) { entry ->
+                    val id = entry.arguments?.getString("id").orEmpty()
+                    val detailsVm: TorrentDetailsViewModel = viewModel(
+                        key = "torrent-details-$id",
+                        factory = AppViewModelFactory(container, id),
+                    )
+                    TorrentDetailsScreen(
+                        viewModel = detailsVm,
+                        onBack = { navController.popBackStack() },
+                        onNotice = { message ->
+                            scope.launch { snackbarHostState.showSnackbar(message) }
+                        },
+                    )
+                }
+                composable(
+                    route = "direct?url={url}&title={title}",
+                    arguments = listOf(
+                        navArgument("url") { type = NavType.StringType },
+                        navArgument("title") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                    ),
+                ) { entry ->
+                    val rawUrl = entry.arguments?.getString("url").orEmpty()
+                    val rawTitle = entry.arguments?.getString("title").orEmpty()
+                    val url = if (rawUrl.contains("%3A", ignoreCase = true)) {
+                        Uri.decode(rawUrl)
+                    } else {
+                        rawUrl
+                    }
+                    val title = if (rawTitle.contains('%')) Uri.decode(rawTitle) else rawTitle
+                    PlayerScreen(
+                        id = "",
+                        directUrl = url,
+                        directTitle = title.ifBlank { "Debrid stream" },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+                composable(
+                    route = "player/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                ) { entry ->
+                    PlayerScreen(
+                        id = entry.arguments?.getString("id").orEmpty(),
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+                composable(
+                    route = "stream/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                ) { entry ->
+                    PlayerScreen(
+                        id = entry.arguments?.getString("id").orEmpty(),
+                        stream = true,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
+        }
+
+        if (!disclaimerAccepted) {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text("Before you start") },
+                text = {
+                    Text(
+                        "TorApp searches public torrent indexes and downloads through the " +
+                            "BitTorrent network. It does not host or index content itself. " +
+                            "Downloading copyrighted material may be illegal where you live — " +
+                            "you are responsible for what you download and share.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { container.settings.acceptDisclaimer() }) {
+                        Text("I understand")
+                    }
+                },
+            )
+        }
+    }
+}

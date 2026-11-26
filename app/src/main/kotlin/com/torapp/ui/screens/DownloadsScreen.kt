@@ -1,0 +1,293 @@
+package com.torapp.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.torapp.data.DownloadKind
+import com.torapp.data.DownloadRecord
+import com.torapp.data.DownloadStatus
+import com.torapp.data.isMediaFile
+import com.torapp.ui.DownloadsViewModel
+import com.torapp.ui.components.EmptyState
+import com.torapp.ui.components.PageHeader
+import com.torapp.ui.components.SourceTag
+import com.torapp.ui.components.StatPill
+import com.torapp.ui.components.sourceTag
+import com.torapp.core.format.cleanText
+import com.torapp.core.format.formatBytes
+import com.torapp.core.format.formatBytesPerSec
+import com.torapp.core.format.formatEta
+import com.torapp.core.model.SourceId
+
+private val Good = Color(0xFF86D6A2)
+private val Bad = Color(0xFFEE7D92)
+
+@Composable
+fun DownloadsScreen(
+    viewModel: DownloadsViewModel,
+    onStream: (String) -> Unit,
+    onDetails: (String) -> Unit,
+) {
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val active = downloads.filter {
+        it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
+    }
+    val speed = active.sumOf { it.speed }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        PageHeader(
+            title = "Downloads",
+            subtitle = when {
+                active.isNotEmpty() -> "${active.size} active" +
+                    formatBytesPerSec(speed).takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
+                downloads.isNotEmpty() -> "${downloads.size} in the list, nothing running"
+                else -> "Nothing downloading"
+            },
+        )
+
+        if (downloads.isEmpty()) {
+            EmptyState(
+                icon = Icons.Rounded.Download,
+                title = "No downloads yet",
+                body = "Find something on the Search tab and tap the download button. " +
+                    "Your downloads run on device and keep going in the background.",
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(downloads, key = { it.id }) { record ->
+                    DownloadCard(
+                        record = record,
+                        onPause = { viewModel.pause(record.id) },
+                        onResume = { viewModel.resume(record.id) },
+                        onRetry = { viewModel.retry(record.id) },
+                        onCancel = { viewModel.cancel(record.id) },
+                        onStream = { onStream(record.id) },
+                        onDetails = { onDetails(record.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadCard(
+    record: DownloadRecord,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onRetry: () -> Unit,
+    onCancel: () -> Unit,
+    onStream: () -> Unit,
+    onDetails: () -> Unit,
+) {
+    val statusColor = when (record.status) {
+        DownloadStatus.DOWNLOADING -> MaterialTheme.colorScheme.primary
+        DownloadStatus.QUEUED -> MaterialTheme.colorScheme.tertiary
+        DownloadStatus.PAUSED -> MaterialTheme.colorScheme.onSurfaceVariant
+        DownloadStatus.FAILED -> Bad
+    }
+    val statusText = when (record.status) {
+        DownloadStatus.DOWNLOADING -> "Downloading"
+        DownloadStatus.QUEUED -> "Queued"
+        DownloadStatus.PAUSED -> "Paused"
+        DownloadStatus.FAILED -> "Failed"
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = MaterialTheme.shapes.large,
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(statusColor.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = when (record.status) {
+                            DownloadStatus.FAILED -> Icons.Rounded.ErrorOutline
+                            DownloadStatus.PAUSED -> Icons.Rounded.Pause
+                            else -> Icons.Rounded.CloudDownload
+                        },
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = cleanText(record.name),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = statusColor,
+                        )
+                    }
+                }
+                when (record.status) {
+                    DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> IconButton(onClick = onPause) {
+                        Icon(Icons.Rounded.Pause, contentDescription = "Pause")
+                    }
+                    DownloadStatus.PAUSED -> IconButton(onClick = onResume) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume")
+                    }
+                    DownloadStatus.FAILED -> IconButton(onClick = onRetry) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Retry")
+                    }
+                }
+                val canStream = record.kind == DownloadKind.TORRENT &&
+                    record.downloadedBytes > 0 &&
+                    record.status != DownloadStatus.FAILED &&
+                    record.filePaths.any { isMediaFile(it) }
+                if (canStream) {
+                    IconButton(onClick = onStream) {
+                        Icon(Icons.Rounded.PlayCircle, contentDescription = "Stream")
+                    }
+                }
+                if (record.kind == DownloadKind.TORRENT) {
+                    IconButton(onClick = onDetails) {
+                        Icon(Icons.Rounded.Info, contentDescription = "Details")
+                    }
+                }
+                IconButton(onClick = onCancel) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Remove")
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            LinearProgressIndicator(
+                progress = { record.progress / 100f },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(7.dp)
+                    .clip(CircleShape),
+                color = statusColor,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            )
+
+            Spacer(Modifier.height(9.dp))
+
+            if (record.status == DownloadStatus.FAILED) {
+                Text(
+                    text = record.error ?: "The download stopped.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Bad,
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${record.progress}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (record.status == DownloadStatus.DOWNLOADING) {
+                        StatPill(
+                            Icons.Rounded.Speed,
+                            formatBytesPerSec(record.speed).ifEmpty { "…" },
+                            tint = Good,
+                        )
+                        StatPill(Icons.Rounded.People, "${record.peers}")
+                        formatEta(record.etaSeconds).takeIf { it.isNotEmpty() }?.let {
+                            StatPill(Icons.Rounded.Schedule, it)
+                        }
+                    } else if (record.status == DownloadStatus.QUEUED) {
+                        Text(
+                            text = "Waiting for a download slot",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    text = buildString {
+                        if (record.totalBytes > 0) {
+                            append(formatBytes(record.downloadedBytes))
+                            append(" of ")
+                            append(formatBytes(record.totalBytes))
+                        } else {
+                            append("Size unknown")
+                        }
+                        val sourceId = SourceId.fromKey(record.source.orEmpty())
+                        if (sourceId != null) {
+                            append("  ·  ")
+                            append(sourceTag(sourceId))
+                        }
+                        record.provider?.let {
+                            append("  ·  ")
+                            append(it)
+                        }
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,126 @@
+package com.torapp.data
+
+import android.content.Context
+import android.os.Environment
+import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class ThemeMode { SYSTEM, DARK, LIGHT }
+
+enum class PlayerPreference { JUST_PLAYER, BUILT_IN }
+
+data class AppSettings(
+    val downloadDir: String,
+    val theme: ThemeMode = ThemeMode.DARK,
+    val maxDownloads: Int = 3,
+    val keepSeeding: Boolean = false,
+    val sequentialDownload: Boolean = true,
+    val hideDead: Boolean = false,
+    val trackers: List<String> = emptyList(),
+    val playerPreference: PlayerPreference = PlayerPreference.JUST_PLAYER,
+    val debridEnabled: Boolean = false,
+    val torboxToken: String = "",
+    val realDebridToken: String = "",
+)
+
+class SettingsStore(context: Context) {
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("torapp_settings", Context.MODE_PRIVATE)
+    private val _settings = MutableStateFlow(read())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    private val _disclaimerAccepted = MutableStateFlow(prefs.getBoolean(KEY_DISCLAIMER, false))
+    val disclaimerAccepted: StateFlow<Boolean> = _disclaimerAccepted.asStateFlow()
+
+    val current: AppSettings get() = _settings.value
+
+    fun acceptDisclaimer() {
+        prefs.edit().putBoolean(KEY_DISCLAIMER, true).apply()
+        _disclaimerAccepted.value = true
+    }
+
+    fun update(transform: (AppSettings) -> AppSettings) {
+        val next = transform(current)
+        _settings.value = next
+        write(next)
+    }
+
+    fun resetDownloadDir() {
+        update { it.copy(downloadDir = defaultDownloadDir(appContext)) }
+    }
+
+    fun ensureDownloadDir(): File {
+        val dir = File(current.downloadDir)
+        dir.mkdirs()
+        return dir
+    }
+
+    private fun read(): AppSettings {
+        val dir = prefs.getString(KEY_DOWNLOAD_DIR, null)
+            ?.takeIf { it.isNotBlank() }
+            ?: defaultDownloadDir(appContext)
+        return AppSettings(
+            downloadDir = dir,
+            theme = runCatching {
+                ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.DARK.name) ?: ThemeMode.DARK.name)
+            }.getOrDefault(ThemeMode.DARK),
+            maxDownloads = prefs.getInt(KEY_MAX_DOWNLOADS, 3).coerceIn(0, 20),
+            keepSeeding = prefs.getBoolean(KEY_KEEP_SEEDING, false),
+            sequentialDownload = prefs.getBoolean(KEY_SEQUENTIAL, true),
+            hideDead = prefs.getBoolean(KEY_HIDE_DEAD, false),
+            trackers = prefs.getStringSet(KEY_TRACKERS, emptySet())
+                ?.filter { it.isNotBlank() }
+                ?.sorted()
+                .orEmpty(),
+            playerPreference = runCatching {
+                PlayerPreference.valueOf(
+                    prefs.getString(KEY_PLAYER, PlayerPreference.JUST_PLAYER.name)
+                        ?: PlayerPreference.JUST_PLAYER.name,
+                )
+            }.getOrDefault(PlayerPreference.JUST_PLAYER),
+            debridEnabled = prefs.getBoolean(KEY_DEBRID_ENABLED, false),
+            torboxToken = prefs.getString(KEY_TORBOX_TOKEN, "").orEmpty(),
+            realDebridToken = prefs.getString(KEY_REAL_DEBRID_TOKEN, "").orEmpty(),
+        )
+    }
+
+    private fun write(settings: AppSettings) {
+        prefs.edit()
+            .putString(KEY_DOWNLOAD_DIR, settings.downloadDir)
+            .putString(KEY_THEME, settings.theme.name)
+            .putInt(KEY_MAX_DOWNLOADS, settings.maxDownloads)
+            .putBoolean(KEY_KEEP_SEEDING, settings.keepSeeding)
+            .putBoolean(KEY_SEQUENTIAL, settings.sequentialDownload)
+            .putBoolean(KEY_HIDE_DEAD, settings.hideDead)
+            .putStringSet(KEY_TRACKERS, settings.trackers.toSet())
+            .putString(KEY_PLAYER, settings.playerPreference.name)
+            .putBoolean(KEY_DEBRID_ENABLED, settings.debridEnabled)
+            .putString(KEY_TORBOX_TOKEN, settings.torboxToken)
+            .putString(KEY_REAL_DEBRID_TOKEN, settings.realDebridToken)
+            .apply()
+    }
+
+    private companion object {
+        const val KEY_DOWNLOAD_DIR = "download_dir"
+        const val KEY_THEME = "theme"
+        const val KEY_MAX_DOWNLOADS = "max_downloads"
+        const val KEY_KEEP_SEEDING = "keep_seeding"
+        const val KEY_SEQUENTIAL = "sequential_download"
+        const val KEY_HIDE_DEAD = "hide_dead"
+        const val KEY_TRACKERS = "extra_trackers"
+        const val KEY_DISCLAIMER = "disclaimer_accepted"
+        const val KEY_PLAYER = "player_preference"
+        const val KEY_DEBRID_ENABLED = "debrid_enabled"
+        const val KEY_TORBOX_TOKEN = "torbox_token"
+        const val KEY_REAL_DEBRID_TOKEN = "real_debrid_token"
+    }
+}
+
+fun defaultDownloadDir(context: Context): String {
+    val external = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+    val dir = external ?: File(context.filesDir, "downloads")
+    dir.mkdirs()
+    return dir.absolutePath
+}

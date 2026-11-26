@@ -1,0 +1,393 @@
+package com.torapp.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import com.torapp.AppContainer
+import com.torapp.data.AppSettings
+import com.torapp.data.DownloadRepository
+import com.torapp.data.DownloadStatus
+import com.torapp.data.PlayerPreference
+import com.torapp.data.SettingsStore
+import com.torapp.data.ThemeMode
+import com.torapp.engine.FilePriority
+import com.torapp.engine.TorrentDetail
+import com.torapp.core.model.SearchCategory
+import com.torapp.core.model.SourceId
+import com.torapp.core.model.TorrentResult
+import com.torapp.core.net.HttpException
+import com.torapp.core.search.SearchCache
+import com.torapp.core.search.SortState
+import com.torapp.core.search.defaultOrder
+import com.torapp.core.search.dedupeResults
+import com.torapp.core.search.nextSort
+import com.torapp.core.source.SourceRegistry
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.update
+
+data class SourceStatus(
+    val loading: Boolean = false,
+    val error: String? = null,
+    val code: String? = null,
+    val count: Int = 0,
+)
+
+data class SearchUiState(
+    val query: String = "",
+    val submittedQuery: String = "",
+    val category: SearchCategory = SearchCategory.ALL,
+    val results: List<TorrentResult> = emptyList(),
+    val perSource: Map<SourceId, SourceStatus> = emptyMap(),
+    val loading: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val sort: SortState? = null,
+    val hideDead: Boolean = false,
+    val textFilter: String = "",
+)
+
+class SearchViewModel(
+    private val registry: SourceRegistry,
+    private val repository: DownloadRepository,
+    private val settings: SettingsStore,
+    private val cache: SearchCache = SearchCache(),
+) : ViewModel() {
+    private val _state = MutableStateFlow(SearchUiState(hideDead = settings.current.hideDead))
+    val state: StateFlow<SearchUiState> = _state.asStateFlow()
+
+    private var job: Job? = null
+    private var generation = 0
+    private var initialised = false
+
+    init {
+        viewModelScope.launch {
+            settings.settings.collect { current ->
+                _state.update { it.copy(hideDead = current.hideDead) }
+            }
+        }
+    }
+
+    fun ensureInitialSearch() {
+        if (initialised) return
+        initialised = true
+        search("")
+    }
+
+    fun setQuery(query: String) {
+        _state.value = _state.value.copy(query = query)
+    }
+
+    fun submit() {
+        search(_state.value.query)
+    }
+
+    fun search(query: String) {
+        job?.cancel()
+        val gen = ++generation
+        val sources = registry.sources
+        val per = sources.associate { it.id to SourceStatus(loading = true) }.toMutableMap()
+        val collected = ArrayList<TorrentResult>()
+        var done = 0
+
+        _state.value = _state.value.copy(
+            query = query,
+            submittedQuery = query.trim(),
+            results = emptyList(),
+            perSource = per.toMap(),
+            loading = true,
+            done = 0,
+            total = sources.size,
+        )
+
+        job = viewModelScope.launch {
+            sources.forEach { source ->
+                launch {
+                    try {
+                        val results = withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
+                            withContext(Dispatchers.Default) {
+                                cache.search(source, query)
+                            }
+                        }
+                        if (results == null) {
+                            per[source.id] = SourceStatus(
+                                loading = false,
+                                error = "timed out after ${SEARCH_TIMEOUT_MS / 1000}s",
+                                code = "timeout",
+                            )
+                        } else {
+                            collected.addAll(results)
+                            per[source.id] = SourceStatus(
+                                loading = false,
+                                count = results.size,
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        per[source.id] = SourceStatus(
+                            loading = false,
+                            error = e.message ?: e.toString(),
+                            code = if (e is HttpException && e.status > 0) {
+                                "HTTP ${e.status}"
+                            } else {
+                                "no response"
+                            },
+                        )
+                    } finally {
+                        if (gen == generation) {
+                            done++
+                            val ordered = withContext(Dispatchers.Default) {
+                                defaultOrder(dedupeResults(collected.toList()))
+                            }
+                            _state.value = _state.value.copy(
+                                results = ordered,
+                                perSource = per.toMap(),
+                                done = done,
+                                loading = done < sources.size,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun refresh() = search(_state.value.submittedQuery)
+
+    fun setCategory(category: SearchCategory) {
+        _state.value = _state.value.copy(category = category)
+    }
+
+    fun cycleSort() {
+        _state.value = _state.value.copy(sort = nextSort(_state.value.sort))
+    }
+
+    fun toggleHideDead() {
+        val next = !_state.value.hideDead
+        _state.value = _state.value.copy(hideDead = next)
+        settings.update { it.copy(hideDead = next) }
+    }
+
+    fun setTextFilter(text: String) {
+        _state.value = _state.value.copy(textFilter = text)
+    }
+
+    fun addDownload(result: TorrentResult) {
+        repository.add(
+            id = result.infoHash,
+            name = result.name,
+            magnet = result.magnet,
+            source = result.source.key,
+            sizeBytes = result.sizeBytes,
+        )
+    }
+
+    fun addMagnet(input: String): Boolean = repository.addMagnet(input)
+
+    fun reportsHealth(id: SourceId): Boolean = registry.reportsHealth(id)
+
+    fun labelOf(id: SourceId): String = registry.get(id).label
+
+    fun groupsOf(id: SourceId): Set<com.torapp.core.model.SourceGroup> = registry.get(id).groups
+
+    fun visibleResults(state: SearchUiState = _state.value): List<TorrentResult> {
+        val group = state.category.group
+        val base = if (group != null) {
+            state.results.filter { group in registry.get(it.source).groups }
+        } else {
+            state.results
+        }
+        return com.torapp.core.search.sortResults(
+            com.torapp.core.search.filterResults(
+                base,
+                hideDead = state.hideDead,
+                textFilter = state.textFilter,
+                reportsHealth = registry::reportsHealth,
+            ),
+            state.sort,
+        )
+    }
+
+    override fun onCleared() {
+        job?.cancel()
+        super.onCleared()
+    }
+
+    private companion object {
+        const val SEARCH_TIMEOUT_MS = 45_000L
+    }
+}
+
+class DownloadsViewModel(private val repository: DownloadRepository) : ViewModel() {
+    val downloads = repository.downloads
+    val history = repository.history
+
+    fun pause(id: String) = repository.pause(id)
+    fun resume(id: String) = repository.resume(id)
+    fun cancel(id: String) = repository.cancel(id)
+    fun retry(id: String) = repository.retry(id)
+    fun removeHistory(id: String, deleteFiles: Boolean) = repository.removeHistory(id, deleteFiles)
+    fun addMagnet(input: String): Boolean = repository.addMagnet(input)
+}
+
+class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
+    val settings: StateFlow<AppSettings> = store.settings
+
+    fun setTheme(mode: ThemeMode) = store.update { it.copy(theme = mode) }
+    fun setMaxDownloads(value: Int) = store.update { it.copy(maxDownloads = value.coerceIn(0, 20)) }
+    fun setKeepSeeding(value: Boolean) = store.update { it.copy(keepSeeding = value) }
+    fun setSequential(value: Boolean) = store.update { it.copy(sequentialDownload = value) }
+    fun setHideDead(value: Boolean) = store.update { it.copy(hideDead = value) }
+    fun setPlayerPreference(preference: PlayerPreference) =
+        store.update { it.copy(playerPreference = preference) }
+    fun setTrackers(text: String) {
+        val trackers = text.split(Regex("[\\s,]+"))
+            .map { it.trim() }
+            .filter { it.startsWith("udp://") || it.startsWith("http://") || it.startsWith("https://") }
+            .distinct()
+        store.update { it.copy(trackers = trackers) }
+    }
+
+    fun resetDownloadDir() = store.resetDownloadDir()
+
+    fun setTorboxToken(value: String) = store.update { it.copy(torboxToken = value.trim()) }
+    fun setRealDebridToken(value: String) = store.update { it.copy(realDebridToken = value.trim()) }
+    fun setDebridEnabled(value: Boolean) = store.update { it.copy(debridEnabled = value) }
+}
+
+data class TorrentDetailsUiState(
+    val detail: TorrentDetail? = null,
+    val loading: Boolean = true,
+    val missing: Boolean = false,
+)
+
+class TorrentDetailsViewModel(
+    private val repository: DownloadRepository,
+    private val id: String,
+) : ViewModel() {
+    private val _state = MutableStateFlow(TorrentDetailsUiState())
+    val state: StateFlow<TorrentDetailsUiState> = _state.asStateFlow()
+
+    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+    init {
+        viewModelScope.launch {
+            while (isActive) {
+                refresh()
+                delay(1000)
+            }
+        }
+    }
+
+    private suspend fun refresh() {
+        val detail = runCatching { repository.torrentDetails(id) }.getOrNull()
+        _state.update {
+            it.copy(
+                detail = detail ?: it.detail,
+                loading = false,
+                missing = detail == null && it.detail == null,
+            )
+        }
+    }
+
+    fun pauseResume() {
+        viewModelScope.launch {
+            val record = repository.downloads.value.firstOrNull { it.id == id }
+            when (record?.status) {
+                DownloadStatus.DOWNLOADING -> {
+                    repository.pause(id)
+                    _notices.emit("Download paused")
+                }
+                DownloadStatus.PAUSED -> {
+                    repository.resume(id)
+                    _notices.emit("Download resumed")
+                }
+                else -> _notices.emit("Nothing to pause or resume")
+            }
+            refresh()
+        }
+    }
+
+    fun reannounce() {
+        viewModelScope.launch {
+            repository.reannounce(id)
+            _notices.emit("Tracker reannounce requested")
+            refresh()
+        }
+    }
+
+    fun recheck() {
+        viewModelScope.launch {
+            repository.recheck(id)
+            _notices.emit("Recheck started")
+            refresh()
+        }
+    }
+
+    fun replaceTrackers(text: String) {
+        viewModelScope.launch {
+            val urls = text.split(Regex("[\\s,]+"))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            val invalid = urls.firstOrNull { !isTrackerUrl(it) }
+            if (invalid != null) {
+                _notices.emit("Invalid tracker: $invalid")
+                return@launch
+            }
+            val ok = repository.replaceTrackers(id, urls)
+            _notices.emit(if (ok) "Trackers updated" else "Could not update trackers")
+            refresh()
+        }
+    }
+
+    fun applyFilePriorities(priorities: List<FilePriority>) {
+        viewModelScope.launch {
+            val ok = repository.setFilePriorities(id, priorities)
+            _notices.emit(if (ok) "File priorities applied" else "Could not apply file priorities")
+            refresh()
+        }
+    }
+
+    private fun isTrackerUrl(url: String): Boolean =
+        url.startsWith("udp://") ||
+            url.startsWith("http://") ||
+            url.startsWith("https://") ||
+            url.startsWith("ws://") ||
+            url.startsWith("wss://")
+}
+
+class AppViewModelFactory(
+    private val container: AppContainer,
+    private val torrentId: String? = null,
+) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T = when {
+        modelClass.isAssignableFrom(SearchViewModel::class.java) ->
+            SearchViewModel(container.sourceRegistry, container.repository, container.settings) as T
+        modelClass.isAssignableFrom(DownloadsViewModel::class.java) ->
+            DownloadsViewModel(container.repository) as T
+        modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
+            SettingsViewModel(container.settings) as T
+        modelClass.isAssignableFrom(TorrentDetailsViewModel::class.java) ->
+            TorrentDetailsViewModel(
+                container.repository,
+                torrentId ?: error("TorrentDetailsViewModel requires a torrent id"),
+            ) as T
+        else -> error("Unknown ViewModel: ${modelClass.name}")
+    }
+}
