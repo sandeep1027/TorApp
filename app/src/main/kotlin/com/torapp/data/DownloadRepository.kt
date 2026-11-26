@@ -377,6 +377,14 @@ class DownloadRepository(
         }
     }
 
+    /** Whether an active torrent already has every piece covering this file range. */
+    fun rangeAvailable(id: String, mediaIndex: Int, start: Long, end: Long): Boolean {
+        val entry = streamEntry(id, mediaIndex) ?: return false
+        if (entry.complete) return true
+        if (entry.torrentFileIndex < 0) return false
+        return engine.isRangeAvailable(id, entry.torrentFileIndex, start, end) ?: false
+    }
+
     /** Snapshot for the details screen; falls back to queue/history when no handle is attached. */
     suspend fun torrentDetails(id: String): TorrentDetail? = withContext(Dispatchers.IO) {
         engine.details(id) ?: fallbackDetails(id)

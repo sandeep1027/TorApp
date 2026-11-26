@@ -72,18 +72,18 @@ UI Play/Stream action
        │    └─ active: LibtorrentEngine.fileAvailability (piece bitfield prefix)
        └─ http://127.0.0.1:<port>/s/<token>/<id>/<mediaIndex>/<name>
 
-client (Just Player or built-in Media3)
-  └─ GET with Range
-       ├─ prioritizeStream(): setSequentialRange(first media piece)
-       ├─ awaitAvailable(): wait for the requested start byte
-       ├─ send 200/206 headers
-       └─ sendBody(): keep writing chunks as pieces arrive
+client (built-in Media3 for active; Just Player for completed)
+  └─ GET (with or without Range)
+       ├─ prioritizeStream(): force sequential + media file TOP_PRIORITY
+       ├─ fileAvailability/isRangeAvailable: QUERY_PIECES
+       ├─ send 200/206 headers immediately
+       └─ sendBody(): wait per 256 KiB range, write as pieces arrive
 
 StreamService
   └─ foreground "Streaming to player" notification while active; idle-stops after 5 min
 ```
 
-Just Player is launched with `ACTION_VIEW`, `video/*`, the HTTP URL and `FLAG_ACTIVITY_CLEAR_TASK` so each handoff starts a fresh player task. If it is missing or the launch fails, the built-in Media3 player is used: a local file for completed history, or the same HTTP URL for an active download.
+Just Player is launched with `ACTION_VIEW`, `video/*`, the HTTP URL and `FLAG_ACTIVITY_CLEAR_TASK` so each handoff starts a fresh player task. Just Player mishandles the long-lived partial response, so **in-progress torrents always use built-in Media3**. Completed history can use Just Player; if it is missing or the launch fails, the built-in player opens the same loopback URL. Cleartext is allowed only for `127.0.0.1`/`localhost` via `network_security_config.xml`.
 
 ### Torrent details
 

@@ -96,20 +96,32 @@ fun TorAppRoot() {
             settings.playerPreference == PlayerPreference.JUST_PLAYER && justPlayerInstalled
 
         val openExternalStream: (String) -> Boolean = { id ->
-            val url = container.streamServer.urlFor(id, 0)
-            if (url == null) {
-                scope.launch { snackbarHostState.showSnackbar("No playable file yet") }
-                false
-            } else {
-                StreamService.start(context)
-                val mime = container.repository.streamEntry(id, 0)?.mime ?: "video/*"
-                val opened = JustPlayer.open(context, url, mime)
-                if (!opened) {
-                    scope.launch {
-                        snackbarHostState.showSnackbar("Just Player isn't installed")
+            val entry = container.repository.streamEntry(id, 0)
+            when {
+                entry == null -> {
+                    scope.launch { snackbarHostState.showSnackbar("No playable file yet") }
+                    false
+                }
+                // Just Player treats our long-lived partial response as an
+                // incomplete download. Media3 handles progressively growing
+                // ranges correctly, so in-progress torrents stay in TorApp.
+                !entry.complete -> false
+                else -> {
+                    val url = container.streamServer.urlFor(id, 0)
+                    if (url == null) {
+                        scope.launch { snackbarHostState.showSnackbar("No playable file yet") }
+                        false
+                    } else {
+                        StreamService.start(context)
+                        val opened = JustPlayer.open(context, url, entry.mime)
+                        if (!opened) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Just Player isn't installed")
+                            }
+                        }
+                        opened
                     }
                 }
-                opened
             }
         }
         val playItem: (String) -> Unit = { id ->

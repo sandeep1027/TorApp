@@ -36,7 +36,7 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - Library with media detection, built-in ExoPlayer playback, multi-file playlists, PiP
 - **Just Player handoff** (`com.brouken.player`) with an automatic built-in Media3 fallback
 - **Local HTTP stream server** on `127.0.0.1` with Range support, a per-run path token, and a foreground Streaming service
-- **Progressive playback**: the requested media file's pieces are prioritized, and the HTTP response stays open while sequential pieces arrive
+- **Progressive playback**: verified in the built-in Media3 player while a torrent is still downloading; active streams stay in TorApp, completed files can use Just Player
 - **Torrent details**: Status, Files, Trackers and Peers tabs with a one-second live refresh
 - **Tracker editing**: one announce URL per line, replace + force reannounce; per-file Normal/High/Skip priorities persist across restart
 - **TorBox / Real-Debrid (optional, off by default)**: enable it in Settings, add a provider token, then choose Debrid from a search result
@@ -56,6 +56,7 @@ Verified:
 - Foreground service record: `isForeground=true`, notification id `4101`, title “TorApp”
 - Completion → history → Library → built-in ExoPlayer playback (H.264/MP3) → PiP mode
 - **Just Player v0.220 installed; a completed Big Buck Bunny file streamed over `http://127.0.0.1` and played**
+- **Progressive playback while downloading**: Big Buck Bunny at ~1% played in built-in Media3; with Just Player preferred, an in-progress stream correctly fell back to the built-in player
 - Theme switching, settings, and the rebuilt status/stat rows
 
 Found and fixed during the test:
@@ -73,7 +74,6 @@ Remaining emulator caveats:
 - PiP mode activates but the emulator paints the app placeholder instead of the video frame. Verify on a physical device.
 - The notification record exists, but this emulator's quick shade grouped it under “Silent” and did not render the card in the screenshot.
 - Debug cold start is ~30–50 s fresh and ~10–13 s after `cmd package compile -m speed`; the emulator later hit system-wide ANRs (Wellbeing, SafetyHub, TTS, and TorApp). These look like host/emulator load rather than TorApp logic, but a physical-device pass is still required.
-- The final long-lived/priority progressive-stream build was not re-verified before the emulator became unstable.
 - The new torrent-details screen has build/lint coverage but no device smoke test yet.
 
 ### Not yet
@@ -81,9 +81,9 @@ Remaining emulator caveats:
 - Importing a local `.torrent` file (content URI). Magnets and info hashes are supported.
 - SAF folder selection / MediaStore export. Files land in the app-specific external downloads folder.
 - A dedicated seeding manager. The “Keep seeding” setting keeps the libtorrent handle alive after completion, but there is no seed list UI yet.
-- **Progressive playback needs a physical-device verification pass.** It is implemented (piece availability, media-piece prioritization, long-lived HTTP response), and an early iteration played 12 s before the server was hardened. The final long-lived/priority build could not be confirmed end-to-end because the emulator hit system-wide ANRs under load.
+- **Progressive playback is verified in built-in Media3 while a torrent downloads.** TorApp serves a full 200 response for no-Range requests, uses libtorrent `QUERY_PIECES` for real piece availability, and waits per 256 KiB range. Just Player mishandles the long-lived partial response, so active streams intentionally use the built-in player; completed files can still use Just Player.
 - PiP video content on the emulator: PiP mode activates, but the emulator shows the app placeholder instead of the video frame. The player now uses a `TextureView`; verify on physical hardware.
-- Just Player stream handoff currently forces a fresh task (`CLEAR_TASK`) per request. Switching streams in a running Just Player instance was unreliable on the emulator.
+- Just Player stream handoff forces a fresh task (`CLEAR_TASK`) per request. Switching streams in a running Just Player instance was unreliable on the emulator.
 - Subtitle track selection (ExoPlayer's default subtitle handling still applies).
 - Debrid links are temporary. A restored in-progress debrid download reuses the stored direct URL; if the provider has expired it, the download fails and needs a new resolve. There is no re-resolve-on-retry flow yet.
 - Only the largest video file is selected from a debrid torrent; no multi-file selection or cached-only mode yet.
@@ -195,12 +195,12 @@ Source-specific behavior is intentionally preserved from torlink:
 
 ### Streaming flow
 
-1. The preferred-player setting chooses Just Player, with an automatic fallback to the built-in Media3 player.
+1. The preferred-player setting chooses Just Player for completed history, with an automatic built-in Media3 fallback. In-progress torrents always use built-in Media3.
 2. `StreamServer.urlFor(id)` starts a **loopback-only** HTTP server on a random port with a random path token and returns `http://127.0.0.1:<port>/s/<token>/<id>/<mediaIndex>/<file>`.
 3. `StreamService` keeps the process alive with a foreground “Streaming to player” notification while the external player is consuming the stream.
-4. Completed history items are served in full. For an active download, `fileAvailability` reads libtorrent’s piece bitfield and reports the contiguous downloaded prefix.
-5. A range request beyond that prefix calls `prioritizeStream` (the media file’s piece range is moved to the front of the sequential download) and waits for pieces. The HTTP response stays open and writes chunks as they arrive, rather than returning a short range or a 503.
-6. GET/HEAD and single `Range` requests are supported. The server survives because `StreamService` is foreground; it stops after five idle minutes or from its Stop action.
+4. Completed history items are served in full. For an active download, `fileAvailability` queries libtorrent’s piece bitfield (`QUERY_PIECES`) and `isRangeAvailable` checks the exact requested pieces, not just a prefix.
+5. No-Range requests receive a normal 200 response immediately; the body stays open and writes each 256 KiB range as pieces arrive. `prioritizeStream` forces sequential mode, moves the requested piece to the front, and gives the media file top priority.
+6. GET/HEAD and single `Range` requests are supported. Cleartext is allowed only for `127.0.0.1`/`localhost` by `network_security_config.xml`. The server survives because `StreamService` is foreground; it stops after five idle minutes or from its Stop action.
 
 ### Debrid flow
 

@@ -160,10 +160,6 @@ class StreamServer(
                     sendError(socket, 416, "Range Not Satisfiable", "range outside file", total)
                     return
                 }
-                if (range == null && !initial.complete && initial.available < total) {
-                    sendError(socket, 503, "Service Unavailable", "still downloading", retry = true)
-                    return
-                }
 
                 val start = range?.start ?: 0L
                 val requestedEnd = (range?.end ?: (total - 1)).coerceAtMost(total - 1)
@@ -178,27 +174,23 @@ class StreamServer(
                 active.incrementAndGet()
                 _activeStreams.value = active.get()
                 try {
-                    val entry = awaitAvailable(id, mediaIndex, start) ?: run {
-                        sendError(socket, 404, "Not Found", "stream disappeared")
-                        return
-                    }
-                    if (!entry.complete && entry.available <= start) {
-                        sendError(socket, 503, "Service Unavailable", "still downloading", retry = true)
-                        return
-                    }
-                    Log.d(
-                        TAG,
-                        "GET $id range=$start-$requestedEnd available=${entry.available}/${entry.size} complete=${entry.complete}",
-                    )
+                    // Send headers before waiting for pieces. Players have their own
+                    // HTTP read timeouts; keep the connection open while the body
+                    // waits for the requested piece range.
                     sendHeaders(
                         socket,
-                        entry,
+                        initial,
                         range,
                         total,
                         requestedEnd - start + 1,
                         head = false,
                     )
-                    sendBody(socket, id, mediaIndex, entry, start, requestedEnd)
+                    Log.d(
+                        TAG,
+                        "GET $id range=$start-$requestedEnd available=${initial.available}/${initial.size} " +
+                            "complete=${initial.complete}",
+                    )
+                    sendBody(socket, id, mediaIndex, initial, start, requestedEnd)
                 } finally {
                     active.decrementAndGet()
                     _activeStreams.value = active.get()
@@ -208,15 +200,6 @@ class StreamServer(
             Log.d(TAG, "stream request ended: ${e.message}")
         } finally {
             gate.release()
-        }
-    }
-
-    private suspend fun awaitAvailable(id: String, mediaIndex: Int, start: Long): StreamEntry? {        val deadline = System.currentTimeMillis() + WAIT_FOR_PIECE_MS
-        while (true) {
-            val entry = repository.streamEntry(id, mediaIndex) ?: return null
-            if (entry.complete || entry.available > start) return entry
-            if (System.currentTimeMillis() >= deadline) return entry
-            delay(200)
         }
     }
 
@@ -273,17 +256,17 @@ class StreamServer(
             var lastProgress = System.currentTimeMillis()
             while (offset <= end && currentCoroutineContext().isActive) {
                 val current = repository.streamEntry(id, mediaIndex) ?: break
-                val availableEnd = if (current.complete) {
-                    current.size - 1
-                } else {
-                    current.available - 1
-                }
-                if (availableEnd < offset) {
+                val chunkEnd = minOf(end, offset + RANGE_CHUNK - 1)
+                val available = current.complete ||
+                    repository.rangeAvailable(id, mediaIndex, offset, chunkEnd)
+                if (!available) {
                     if (System.currentTimeMillis() - lastProgress > STREAM_STALL_MS) break
+                    if (!current.complete && current.torrentFileIndex >= 0) {
+                        repository.prioritizeStream(id, current.torrentFileIndex, offset)
+                    }
                     delay(250)
                     continue
                 }
-                val chunkEnd = minOf(end, availableEnd)
                 val want = minOf(buffer.size.toLong(), chunkEnd - offset + 1).toInt()
                 file.seek(offset)
                 val read = file.read(buffer, 0, want)
@@ -313,6 +296,7 @@ class StreamServer(
         total: Long? = null,
         retry: Boolean = false,
     ) {
+        Log.d(TAG, "HTTP $status $reason: $message")
         val body = "$message\n".toByteArray(Charsets.UTF_8)
         val out = socket.getOutputStream()
         val head = buildString {
@@ -366,11 +350,11 @@ class StreamServer(
 
     private companion object {
         const val TAG = "TorAppStream"
-        const val MAX_CLIENTS = 8
+        const val MAX_CLIENTS = 32
         const val MAX_HEADERS = 64
         const val HEADER_TIMEOUT_MS = 15_000
-        const val WAIT_FOR_PIECE_MS = 30_000L
-        const val STREAM_STALL_MS = 120_000L
+        const val STREAM_STALL_MS = 20_000L
+        const val RANGE_CHUNK = 256 * 1024L
         val ID_RE = Regex("^[a-f0-9]{40}$")
     }
 }

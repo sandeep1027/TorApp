@@ -111,6 +111,9 @@ interface TorrentEngine {
     /** Null when the torrent is not attached (e.g. a completed history item). */
     fun fileAvailability(id: String, fileIndex: Int): FileAvailability?
 
+    /** True when every piece covering this byte range is present; null when unattached. */
+    fun isRangeAvailable(id: String, fileIndex: Int, start: Long, end: Long): Boolean?
+
     /** Ask libtorrent to fetch this file's piece range first, for streaming. */
     fun prioritizeStream(id: String, fileIndex: Int, byteOffset: Long)
 
