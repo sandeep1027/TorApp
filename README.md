@@ -119,6 +119,11 @@ Install on a connected device:
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+Release builds are signed with a keystore referenced by
+`~/.gradle/torapp-signing.properties`, which lives outside this repository.
+Back up that file and the keystore; they are not committed and are required for
+future upgrades signed with the same identity.
+
 The debug APK is ~53 MB because it packages `libtorrent4j.so` for `arm64-v8a` and `x86_64`. A release build with ABI splits or an App Bundle will be much smaller.
 
 ---
