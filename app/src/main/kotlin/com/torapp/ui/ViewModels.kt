@@ -260,6 +260,8 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
     fun setHideDead(value: Boolean) = store.update { it.copy(hideDead = value) }
     fun setPlayerPreference(preference: PlayerPreference) =
         store.update { it.copy(playerPreference = preference) }
+    fun setExternalPlayer(packageName: String) =
+        store.update { it.copy(externalPlayerPackage = packageName) }
     fun setTrackers(text: String) {
         val trackers = text.split(Regex("[\\s,]+"))
             .map { it.trim() }

@@ -52,7 +52,7 @@ import com.torapp.data.DebridRepository
 import com.torapp.data.PlayerPreference
 import com.torapp.data.ThemeMode
 import com.torapp.data.label
-import com.torapp.stream.JustPlayer
+import com.torapp.stream.ExternalPlayer
 import com.torapp.ui.SettingsViewModel
 import com.torapp.ui.components.PageHeader
 import com.torapp.ui.components.SectionCard
@@ -67,6 +67,7 @@ fun SettingsScreen(
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val installedPlayers = remember(context) { ExternalPlayer.installed(context) }
     val exportPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -145,17 +146,6 @@ fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
-                        selected = settings.playerPreference == PlayerPreference.JUST_PLAYER,
-                        onClick = {
-                            viewModel.setPlayerPreference(PlayerPreference.JUST_PLAYER)
-                        },
-                        label = { Text("Just Player") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                    )
-                    FilterChip(
                         selected = settings.playerPreference == PlayerPreference.BUILT_IN,
                         onClick = {
                             viewModel.setPlayerPreference(PlayerPreference.BUILT_IN)
@@ -166,38 +156,55 @@ fun SettingsScreen(
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         ),
                     )
-                }
-                val installed = remember { JustPlayer.isInstalled(context) }
-                Text(
-                    text = if (installed) {
-                        "Just Player is installed. Torrents stream over a local HTTP server, " +
-                            "and fall back to the built-in player if launching it fails."
-                    } else {
-                        "Just Player is not installed. The built-in Media3 player is used " +
-                            "until it is installed."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (!installed) {
-                    OutlinedButton(
+                    FilterChip(
+                        selected = settings.playerPreference == PlayerPreference.EXTERNAL,
                         onClick = {
-                            context.startActivity(
-                                Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://f-droid.org/packages/com.brouken.player/"),
-                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
+                            viewModel.setPlayerPreference(PlayerPreference.EXTERNAL)
                         },
-                    ) { Text("Get Just Player") }
+                        label = { Text("External player") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    )
                 }
-                Text(
-                    text = "Streams are served on 127.0.0.1 with Range support. Completed files " +
-                        "play immediately; in-progress files start from the downloaded prefix " +
-                        "and wait for sequential pieces.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (settings.playerPreference == PlayerPreference.BUILT_IN) {
+                    Text(
+                        text = "Media3 plays completed files and progressive in-progress streams. " +
+                            "Subtitles, tracks, gestures, speed and PiP are built in.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Text(
+                        text = "Choose an installed player for completed files. " +
+                            "In-progress downloads always use the built-in player.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(
+                            selected = settings.externalPlayerPackage.isBlank(),
+                            onClick = { viewModel.setExternalPlayer("") },
+                            label = { Text("Ask every time") },
+                        )
+                        installedPlayers.forEach { player ->
+                            FilterChip(
+                                selected = settings.externalPlayerPackage == player.packageName,
+                                onClick = { viewModel.setExternalPlayer(player.packageName) },
+                                label = { Text(player.label) },
+                            )
+                        }
+                    }
+                    if (installedPlayers.isEmpty()) {
+                        Text(
+                            text = "No external video players found. Install one from your app store, " +
+                                "or switch to Built-in.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
 

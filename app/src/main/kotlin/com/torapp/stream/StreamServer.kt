@@ -29,7 +29,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * A tiny loopback HTTP server so an external player (Just Player, VLC, a
+ * A tiny loopback HTTP server so an external player (VLC, MX Player, a
  * browser) can stream a torrent's media file with Range support. Completed
  * history items are served in full; active downloads are served up to the
  * contiguous downloaded prefix and a range request that starts beyond it waits

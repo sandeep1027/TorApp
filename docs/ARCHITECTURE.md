@@ -72,7 +72,7 @@ UI Play/Stream action
        │    └─ active: LibtorrentEngine.fileAvailability (piece bitfield prefix)
        └─ http://127.0.0.1:<port>/s/<token>/<id>/<mediaIndex>/<name>
 
-client (built-in Media3 for active; Just Player for completed)
+client (built-in Media3 for active; chosen external player for completed)
   └─ GET (with or without Range)
        ├─ prioritizeStream(): force sequential + media file TOP_PRIORITY
        ├─ fileAvailability/isRangeAvailable: QUERY_PIECES
@@ -83,7 +83,7 @@ StreamService
   └─ foreground "Streaming to player" notification while active; idle-stops after 5 min
 ```
 
-Just Player is launched with `ACTION_VIEW`, `video/*`, the HTTP URL and `FLAG_ACTIVITY_CLEAR_TASK` so each handoff starts a fresh player task. Just Player mishandles the long-lived partial response, so **in-progress torrents always use built-in Media3**. Completed history can use Just Player; if it is missing or the launch fails, the built-in player opens the same loopback URL. Cleartext is allowed only for `127.0.0.1`/`localhost` via `network_security_config.xml`.
+Completed files are handed to the external player chosen in Settings. TorApp queries installed `video/*` players and can also open the Android chooser. If the player is missing or the launch fails, the built-in player opens the same loopback URL. External players do not reliably handle the long-lived partial HTTP response, so **in-progress torrents always use built-in Media3**. Cleartext is allowed only for `127.0.0.1`/`localhost` via `network_security_config.xml`.
 
 ### Torrent details
 
@@ -122,7 +122,7 @@ DebridActionDialog
             → poll torrents/info → selectFiles(chosen video)
             → POST unrestrict/link
 
-Stream  → JustPlayer.open(directUrl)
+Stream  → ExternalPlayer.open(directUrl)
         → or direct?url=… route in the built-in Media3 player
 Download → DownloadRecord(kind=DEBRID, directUrl)
         → resumable OkHttp download into the normal download folder
@@ -162,7 +162,7 @@ com.torapp
   engine/LibtorrentEngine.kt session, alerts, stats, paths, piece availability, details/actions
   stream/StreamServer.kt   loopback Range server with progressive piece waiting
   stream/StreamService.kt  foreground service keeping the stream alive
-  stream/JustPlayer.kt     external Just Player intent helper
+  stream/ExternalPlayer.kt  installed-player discovery + ACTION_VIEW helper
   service/DownloadService.kt foreground notification + lifecycle
   ui/ViewModels.kt         Search/Downloads/Settings/TorrentDetails ViewModels + factory
   ui/TorAppRoot.kt        theme, nav, bottom bar, snackbar, disclaimer

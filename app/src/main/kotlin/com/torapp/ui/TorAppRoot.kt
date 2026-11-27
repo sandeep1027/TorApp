@@ -55,7 +55,7 @@ import com.torapp.data.DownloadStatus
 import com.torapp.data.PlayerPreference
 import com.torapp.data.ThemeMode
 import com.torapp.data.UpdateInfo
-import com.torapp.stream.JustPlayer
+import com.torapp.stream.ExternalPlayer
 import com.torapp.stream.StreamService
 import com.torapp.ui.screens.DownloadsScreen
 import com.torapp.ui.screens.FileSelectionScreen
@@ -107,9 +107,7 @@ fun TorAppRoot() {
         val snackbarHostState = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         val factory = remember(container) { AppViewModelFactory(container) }
-        val justPlayerInstalled = remember { JustPlayer.isInstalled(context) }
-        val preferJustPlayer =
-            settings.playerPreference == PlayerPreference.JUST_PLAYER && justPlayerInstalled
+        val preferExternal = settings.playerPreference == PlayerPreference.EXTERNAL
 
         val openExternalStream: (String) -> Boolean = { id ->
             val entry = container.repository.streamEntry(id, 0)
@@ -118,9 +116,8 @@ fun TorAppRoot() {
                     scope.launch { snackbarHostState.showSnackbar("No playable file yet") }
                     false
                 }
-                // Just Player treats our long-lived partial response as an
-                // incomplete download. Media3 handles progressively growing
-                // ranges correctly, so in-progress torrents stay in TorApp.
+                // External players do not handle our long-lived partial HTTP
+                // response reliably. In-progress torrents stay in TorApp.
                 !entry.complete -> false
                 else -> {
                     val url = container.streamServer.urlFor(id, 0)
@@ -129,10 +126,15 @@ fun TorAppRoot() {
                         false
                     } else {
                         StreamService.start(context)
-                        val opened = JustPlayer.open(context, url, entry.mime)
+                        val opened = ExternalPlayer.open(
+                            context = context,
+                            url = url,
+                            mime = entry.mime,
+                            packageName = settings.externalPlayerPackage,
+                        )
                         if (!opened) {
                             scope.launch {
-                                snackbarHostState.showSnackbar("Just Player isn't installed")
+                                snackbarHostState.showSnackbar("No external player available")
                             }
                         }
                         opened
@@ -141,21 +143,26 @@ fun TorAppRoot() {
             }
         }
         val playItem: (String) -> Unit = { id ->
-            if (preferJustPlayer && openExternalStream(id)) {
+            if (preferExternal && openExternalStream(id)) {
                 Unit
             } else {
                 navController.navigate("player/$id")
             }
         }
         val streamItem: (String) -> Unit = { id ->
-            if (preferJustPlayer && openExternalStream(id)) {
+            if (preferExternal && openExternalStream(id)) {
                 Unit
             } else {
                 navController.navigate("stream/$id")
             }
         }
         val playDebridUrl: (String, String) -> Unit = { url, title ->
-            val opened = preferJustPlayer && JustPlayer.open(context, url)
+            val opened = preferExternal && ExternalPlayer.open(
+                context = context,
+                url = url,
+                mime = "video/*",
+                packageName = settings.externalPlayerPackage,
+            )
             if (!opened) {
                 navController.navigate(
                     "direct?url=${Uri.encode(url)}&title=${Uri.encode(title)}",

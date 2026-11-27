@@ -4,11 +4,14 @@ import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Rational
 import android.view.LayoutInflater
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -46,6 +50,7 @@ import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,6 +66,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -98,6 +104,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.torapp.R
 import com.torapp.TorApp
@@ -158,8 +165,24 @@ fun PlayerScreen(
     var buffered by remember { mutableLongStateOf(0L) }
     var tracks by remember { mutableStateOf<Tracks?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var speed by remember { mutableFloatStateOf(1f) }
-    var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+    val playerPrefs = remember {
+        context.getSharedPreferences("torapp_player", Context.MODE_PRIVATE)
+    }
+    var speed by remember { mutableFloatStateOf(playerPrefs.getFloat("speed", 1f)) }
+    var resizeMode by remember {
+        mutableIntStateOf(
+            playerPrefs.getInt("resize", AspectRatioFrameLayout.RESIZE_MODE_FIT),
+        )
+    }
+    var subtitleScale by remember {
+        mutableFloatStateOf(playerPrefs.getFloat("subtitle_scale", 1f))
+    }
+    var subtitleBackground by remember {
+        mutableStateOf(playerPrefs.getBoolean("subtitle_background", true))
+    }
+    var audioOnly by remember { mutableStateOf(false) }
+    var sleepMenu by remember { mutableStateOf(false) }
+    var sleepUntil by remember { mutableStateOf<Long?>(null) }
     var dragPosition by remember { mutableStateOf<Long?>(null) }
     var gestureMode by remember { mutableStateOf<GestureMode?>(null) }
     var gestureText by remember { mutableStateOf("") }
@@ -229,6 +252,67 @@ fun PlayerScreen(
         resumePrefs.edit()
             .putLong(resumeKey(player.currentMediaItemIndex), value.coerceAtLeast(0L))
             .apply()
+    }
+
+    fun subtitleMime(uri: Uri): String {
+        context.contentResolver.getType(uri)?.takeIf { it.isNotBlank() }?.let { return it }
+        return when (uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()) {
+            "vtt" -> "text/vtt"
+            "ass", "ssa" -> "text/x-ssa"
+            "srt" -> "application/x-subrip"
+            else -> "text/plain"
+        }
+    }
+
+    fun attachSubtitle(uri: Uri) {
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        }
+        val index = player.currentMediaItemIndex
+        val current = player.currentMediaItem ?: return
+        val config = MediaItem.SubtitleConfiguration.Builder(uri)
+            .setMimeType(subtitleMime(uri))
+            .setLabel(uri.lastPathSegment ?: "External subtitle")
+            .build()
+        val existing = current.localConfiguration?.subtitleConfigurations.orEmpty()
+        val updated = current.buildUpon()
+            .setSubtitleConfigurations(existing + config)
+            .build()
+        val position = player.currentPosition
+        player.replaceMediaItem(index, updated)
+        player.prepare()
+        player.seekTo(index, position)
+        player.play()
+        controlsVisible = true
+    }
+
+    val subtitlePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        uri?.let(::attachSubtitle)
+    }
+
+    LaunchedEffect(Unit) {
+        player.setPlaybackSpeed(speed)
+    }
+
+    LaunchedEffect(audioOnly) {
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnly)
+            .build()
+    }
+
+    LaunchedEffect(sleepUntil) {
+        val target = sleepUntil ?: return@LaunchedEffect
+        delay((target - System.currentTimeMillis()).coerceAtLeast(0L))
+        if (sleepUntil == target) {
+            player.pause()
+            sleepUntil = null
+        }
     }
 
     DisposableEffect(player) {
@@ -346,8 +430,18 @@ fun PlayerScreen(
                 view.subtitleView?.apply {
                     setApplyEmbeddedStyles(true)
                     setApplyEmbeddedFontSizes(true)
-                    setFractionalTextSize(0.055f)
+                    setFractionalTextSize(0.055f * subtitleScale)
                     setBottomPaddingFraction(0.08f)
+                    setStyle(
+                        CaptionStyleCompat(
+                            android.graphics.Color.WHITE,
+                            if (subtitleBackground) 0x99000000.toInt() else android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT,
+                            CaptionStyleCompat.EDGE_TYPE_NONE,
+                            android.graphics.Color.WHITE,
+                            null,
+                        ),
+                    )
                 }
             },
         )
@@ -537,6 +631,41 @@ fun PlayerScreen(
                     IconButton(onClick = { showTracks = true }) {
                         Icon(Icons.Rounded.Subtitles, contentDescription = "Subtitles and tracks", tint = Color.White)
                     }
+                    IconButton(onClick = { audioOnly = !audioOnly }) {
+                        Icon(
+                            Icons.Rounded.Headphones,
+                            contentDescription = if (audioOnly) "Show video" else "Audio only",
+                            tint = if (audioOnly) MaterialTheme.colorScheme.primary else Color.White,
+                        )
+                    }
+                    Box {
+                        IconButton(onClick = { sleepMenu = true }) {
+                            Icon(Icons.Rounded.Timer, contentDescription = "Sleep timer", tint = Color.White)
+                        }
+                        DropdownMenu(
+                            expanded = sleepMenu,
+                            onDismissRequest = { sleepMenu = false },
+                        ) {
+                            listOf(15, 30, 45, 60).forEach { minutes ->
+                                DropdownMenuItem(
+                                    text = { Text("$minutes minutes") },
+                                    onClick = {
+                                        sleepUntil = System.currentTimeMillis() + minutes * 60_000L
+                                        sleepMenu = false
+                                    },
+                                )
+                            }
+                            if (sleepUntil != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Turn off timer") },
+                                    onClick = {
+                                        sleepUntil = null
+                                        sleepMenu = false
+                                    },
+                                )
+                            }
+                        }
+                    }
                     Box {
                         IconButton(onClick = { speedMenu = true }) {
                             Icon(Icons.Rounded.Speed, contentDescription = "Playback speed", tint = Color.White)
@@ -551,13 +680,20 @@ fun PlayerScreen(
                                     onClick = {
                                         player.setPlaybackSpeed(option)
                                         speed = option
+                                        playerPrefs.edit().putFloat("speed", option).apply()
                                         speedMenu = false
                                     },
                                 )
                             }
                         }
                     }
-                    IconButton(onClick = { resizeMode = nextResizeMode(resizeMode) }) {
+                    IconButton(
+                        onClick = {
+                            val next = nextResizeMode(resizeMode)
+                            resizeMode = next
+                            playerPrefs.edit().putInt("resize", next).apply()
+                        },
+                    ) {
                         Icon(
                             Icons.Rounded.AspectRatio,
                             contentDescription = "Resize: ${resizeLabel(resizeMode)}",
@@ -784,13 +920,43 @@ fun PlayerScreen(
             player = player,
             tracks = tracks,
             onDismiss = { showTracks = false },
+            onLoadSubtitle = {
+                showTracks = false
+                subtitlePicker.launch(
+                    arrayOf(
+                        "application/x-subrip",
+                        "text/vtt",
+                        "text/plain",
+                        "application/octet-stream",
+                    ),
+                )
+            },
+            subtitleScale = subtitleScale,
+            onSubtitleScale = { value ->
+                subtitleScale = value
+                playerPrefs.edit().putFloat("subtitle_scale", value).apply()
+            },
+            subtitleBackground = subtitleBackground,
+            onSubtitleBackground = { value ->
+                subtitleBackground = value
+                playerPrefs.edit().putBoolean("subtitle_background", value).apply()
+            },
         )
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TracksSheet(player: Player, tracks: Tracks?, onDismiss: () -> Unit) {
+private fun TracksSheet(
+    player: Player,
+    tracks: Tracks?,
+    onDismiss: () -> Unit,
+    onLoadSubtitle: () -> Unit,
+    subtitleScale: Float,
+    onSubtitleScale: (Float) -> Unit,
+    subtitleBackground: Boolean,
+    onSubtitleBackground: (Boolean) -> Unit,
+) {
     val textChoices = trackChoices(tracks, C.TRACK_TYPE_TEXT)
     val audioChoices = trackChoices(tracks, C.TRACK_TYPE_AUDIO)
     val videoChoices = trackChoices(tracks, C.TRACK_TYPE_VIDEO)
@@ -810,6 +976,41 @@ private fun TracksSheet(player: Player, tracks: Tracks?, onDismiss: () -> Unit) 
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             }
+            item {
+                TextButton(
+                    onClick = onLoadSubtitle,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                ) { Text("Load subtitle file…") }
+            }
+            item {
+                Text(
+                    text = "Subtitle size",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+                Slider(
+                    value = subtitleScale,
+                    onValueChange = onSubtitleScale,
+                    valueRange = 0.7f..1.6f,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            }
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Subtitle background", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.weight(1f))
+                    Switch(
+                        checked = subtitleBackground,
+                        onCheckedChange = onSubtitleBackground,
+                    )
+                }
+            }
+            item { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
             if (tracks == null) {
                 item {
                     Text(

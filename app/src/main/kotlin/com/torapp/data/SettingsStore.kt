@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
 
-enum class PlayerPreference { JUST_PLAYER, BUILT_IN }
+enum class PlayerPreference { BUILT_IN, EXTERNAL }
 
 data class AppSettings(
     val downloadDir: String,
@@ -22,6 +22,8 @@ data class AppSettings(
     val hideDead: Boolean = false,
     val trackers: List<String> = emptyList(),
     val playerPreference: PlayerPreference = PlayerPreference.BUILT_IN,
+    /** Empty means show the Android player chooser for completed files. */
+    val externalPlayerPackage: String = "",
     val debridEnabled: Boolean = false,
     val debridCachedOnly: Boolean = false,
     val torboxToken: String = "",
@@ -97,6 +99,7 @@ class SettingsStore(context: Context) {
                         ?: PlayerPreference.BUILT_IN.name,
                 )
             }.getOrDefault(PlayerPreference.BUILT_IN),
+            externalPlayerPackage = prefs.getString(KEY_EXTERNAL_PLAYER, "").orEmpty(),
             debridEnabled = prefs.getBoolean(KEY_DEBRID_ENABLED, false),
             debridCachedOnly = prefs.getBoolean(KEY_DEBRID_CACHED_ONLY, false),
             torboxToken = prefs.getString(KEY_TORBOX_TOKEN, "").orEmpty(),
@@ -117,6 +120,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_HIDE_DEAD, settings.hideDead)
             .putStringSet(KEY_TRACKERS, settings.trackers.toSet())
             .putString(KEY_PLAYER, settings.playerPreference.name)
+            .putString(KEY_EXTERNAL_PLAYER, settings.externalPlayerPackage)
             .putBoolean(KEY_DEBRID_ENABLED, settings.debridEnabled)
             .putBoolean(KEY_DEBRID_CACHED_ONLY, settings.debridCachedOnly)
             .putString(KEY_TORBOX_TOKEN, settings.torboxToken)
@@ -138,6 +142,7 @@ class SettingsStore(context: Context) {
         const val KEY_DISCLAIMER = "disclaimer_accepted"
         const val KEY_DISMISSED_UPDATE = "dismissed_update"
         const val KEY_PLAYER = "player_preference"
+        const val KEY_EXTERNAL_PLAYER = "external_player_package"
         const val KEY_DEBRID_ENABLED = "debrid_enabled"
         const val KEY_DEBRID_CACHED_ONLY = "debrid_cached_only"
         const val KEY_TORBOX_TOKEN = "torbox_token"

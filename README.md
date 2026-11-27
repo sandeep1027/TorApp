@@ -10,7 +10,7 @@ This is **not** a port of the Node/Ink application. Android has no Node runtime,
 | WebTorrent 3 | **libtorrent4j** (native libtorrent, MIT) |
 | `fetch` source adapters | OkHttp + the same 8 source parsers |
 | `queue.json` / `history.json` | JSON files in app storage + SharedPreferences |
-| WebTorrent file server + player | Just Player handoff + built-in Media3 ExoPlayer + local HTTP stream server |
+| WebTorrent file server + player | Installed-player picker + built-in Media3 ExoPlayer + local HTTP stream server |
 | `watch` / `serve` / `files` / `attach` daemons | foreground `DownloadService` + share intents |
 
 The business logic lives in a pure-Kotlin `:core` module with no Android imports so it can be lifted into a Kotlin Multiplatform `commonMain` for the planned iOS client.
@@ -36,13 +36,13 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - Foreground service with a live progress notification
 - Persistent queue and history; interrupted downloads resume on next launch
 - Library with media detection, built-in ExoPlayer playback, multi-file playlists, PiP
-- **Just Player handoff** (`com.brouken.player`) remains available for completed files, with an automatic built-in Media3 fallback
-- **Built-in Media3 player is the default**: custom controls, seek/brightness/volume gestures, subtitle sidecars and track picker, playback speed, resize modes and PiP
+- **External player picker** for completed files: choose any installed video player, or ask every time; built-in Media3 is the default
+- **Built-in Media3 player**: custom controls, seek/brightness/volume gestures, external subtitle files, subtitle size/background, subtitle/audio/video track picker, sleep timer, audio-only, playback speed, resize modes, remembered speed/resize and PiP
 - **Continue watching**: per-file resume position is saved on pause/exit and restored when the player is ready
 - **Global speed limits**: download/upload KB/s limits in Settings, applied to the libtorrent session
 - **Debrid account status**: check provider premium/expiry from Settings after saving a token
 - **Local HTTP stream server** on `127.0.0.1` with Range support, a per-run path token, and a foreground Streaming service
-- **Progressive playback**: verified in the built-in Media3 player while a torrent is still downloading; active streams stay in TorApp, completed files can use Just Player
+- **Progressive playback**: verified in the built-in Media3 player while a torrent is still downloading; active streams stay in TorApp, completed files can use the chosen external player
 - **Torrent details**: Status, Files, Trackers and Peers tabs with a one-second live refresh
 - **SAF export folder + MediaStore**: choose a persistable folder in Settings; export completed files from Library to that folder or to `Downloads/TorApp`
 - **In-app update check**: reads the latest GitHub `main` commits and release, shows a changelog dialog with a Download button
@@ -63,8 +63,7 @@ Verified:
 - Persistence: force-stop and reinstall resumed the download at 57% from disk
 - Foreground service record: `isForeground=true`, notification id `4101`, title “TorApp”
 - Completion → history → Library → built-in ExoPlayer playback (H.264/MP3) → PiP mode
-- **Just Player v0.220 installed; a completed Big Buck Bunny file streamed over `http://127.0.0.1` and played**
-- **Progressive playback while downloading**: Big Buck Bunny at ~1% played in built-in Media3; with Just Player preferred, an in-progress stream correctly fell back to the built-in player
+- **Progressive playback while downloading**: Big Buck Bunny at ~1% played in built-in Media3; completing files can hand off to any installed external player
 - Theme switching, settings, and the rebuilt status/stat rows
 
 Found and fixed during the test:
@@ -87,9 +86,8 @@ Remaining emulator caveats:
 ### Not yet
 
 - A dedicated seeding manager. The “Keep seeding” setting keeps the libtorrent handle alive after completion, but there is no seed list UI yet.
-- **Progressive playback is verified in built-in Media3 while a torrent downloads.** TorApp serves a full 200 response for no-Range requests, uses libtorrent `QUERY_PIECES` for real piece availability, and waits per 256 KiB range. Just Player mishandles the long-lived partial response, so active streams intentionally use the built-in player; completed files can still use Just Player.
+- **Progressive playback is verified in built-in Media3 while a torrent downloads.** TorApp serves a full 200 response for no-Range requests, uses libtorrent `QUERY_PIECES` for real piece availability, and waits per 256 KiB range. External players do not reliably handle the long-lived partial response, so active streams intentionally use built-in Media3; completed files can use any installed external player.
 - PiP video content on the emulator: PiP mode activates, but the emulator shows the app placeholder instead of the video frame. The player now uses a `TextureView`; verify on physical hardware.
-- Just Player stream handoff forces a fresh task (`CLEAR_TASK`) per request. Switching streams in a running Just Player instance was unreliable on the emulator.
 - No live provider smoke test was run without credentials. The client request/parse paths are covered by unit tests, and tokens are stored in local `SharedPreferences` rather than encrypted storage.
 - Cached-only on Real-Debrid uses `torrents/instantAvailability`; it only works for hex info hashes.
 - Debrid actions are manual by design; ordinary magnet downloads do not call a provider automatically.
@@ -199,7 +197,7 @@ Source-specific behavior is intentionally preserved from torlink:
 
 ### Streaming flow
 
-1. The preferred-player setting chooses Just Player for completed history, with an automatic built-in Media3 fallback. In-progress torrents always use built-in Media3.
+1. The preferred-player setting chooses an installed external player for completed history, or the Android chooser, with built-in Media3 as the default/fallback. In-progress torrents always use built-in Media3.
 2. `StreamServer.urlFor(id)` starts a **loopback-only** HTTP server on a random port with a random path token and returns `http://127.0.0.1:<port>/s/<token>/<id>/<mediaIndex>/<file>`.
 3. `StreamService` keeps the process alive with a foreground “Streaming to player” notification while the external player is consuming the stream.
 4. Completed history items are served in full. For an active download, `fileAvailability` queries libtorrent’s piece bitfield (`QUERY_PIECES`) and `isRangeAvailable` checks the exact requested pieces, not just a prefix.
@@ -296,7 +294,7 @@ The `:core` module is written to become Kotlin Multiplatform `commonMain`:
 3. Build a SwiftUI app for the UI.
 4. Implement `TorrentEngine` with a libtorrent C++/Swift wrapper (libtorrent4j is JVM-only). `VLCKit` or `AVPlayer` handles playback.
 5. Reuse the source adapters, magnet helpers, queue model, dedupe/sort/filter, and JSON state.
-6. Port the loopback HTTP stream server and use it with AVPlayer/VLCKit. **Just Player is Android-only**, so the iOS client uses the built-in player path.
+6. Port the loopback HTTP stream server and use it with AVPlayer/VLCKit. The built-in player path is portable; Android external players are only used for completed files.
 
 ---
 
@@ -306,7 +304,7 @@ The `:core` module is written to become Kotlin Multiplatform `commonMain`:
 - Downloading or sharing copyrighted material may be illegal where you live. The first-launch dialog and the About card say this explicitly.
 - No analytics, accounts, or central server. Sources see the requests the app makes; peers see the swarm traffic.
 - The stream server binds `127.0.0.1` only, uses a random port and a per-run path token, and is not exposed to the LAN.
-- [Just Player](https://github.com/moneytoo/Player) is a separate app by moneytoo, released under the Unlicense. TorApp does not bundle or modify it; if it is not installed, the built-in Media3 player is used.
+- TorApp can hand completed files to any installed external video player. TorApp does not bundle or modify those apps; if none can be opened, the built-in Media3 player is used.
 - The built-in player is an original MIT Media3 implementation inspired by CloudStream's UX. No CloudStream GPL source is copied into TorApp.
 - The build is intended for personal sideloading/F-Droid, not Google Play.
 
