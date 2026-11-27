@@ -529,6 +529,35 @@ fun SettingsScreen(
         }
 
         item {
+            SectionCard("Notifications") {
+                SettingSwitch(
+                    title = "Download progress",
+                    subtitle = "Per-download notifications with pause/resume/cancel actions",
+                    checked = settings.downloadNotifications,
+                    onChange = viewModel::setDownloadNotifications,
+                )
+                SettingSwitch(
+                    title = "Completed downloads",
+                    subtitle = "Notify when a download finishes",
+                    checked = settings.completionNotifications,
+                    onChange = viewModel::setCompletionNotifications,
+                )
+                SettingSwitch(
+                    title = "Watchlist matches",
+                    subtitle = "Notify when a watch rule adds downloads",
+                    checked = settings.watchlistNotifications,
+                    onChange = viewModel::setWatchlistNotifications,
+                )
+                SettingSwitch(
+                    title = "Background playback",
+                    subtitle = "Show playback controls while TorApp is in the background",
+                    checked = settings.playbackNotifications,
+                    onChange = viewModel::setPlaybackNotifications,
+                )
+            }
+        }
+
+        item {
             SectionCard("Subtitles") {
                 Text(
                     "OpenSubtitles API key",

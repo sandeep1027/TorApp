@@ -85,7 +85,10 @@ private val TABS = listOf(
 )
 
 @Composable
-fun TorAppRoot() {
+fun TorAppRoot(
+    deepLinkRoute: String? = null,
+    onDeepLinkConsumed: () -> Unit = {},
+) {
     val context = LocalContext.current
     val container = remember {
         (context.applicationContext as TorApp).container
@@ -110,6 +113,13 @@ fun TorAppRoot() {
 
     TorAppTheme(darkTheme = darkTheme) {
         val navController = rememberNavController()
+        LaunchedEffect(deepLinkRoute) {
+            val route = deepLinkRoute?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+            runCatching {
+                navController.navigate(route) { launchSingleTop = true }
+            }
+            onDeepLinkConsumed()
+        }
         val snackbarHostState = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         val factory = remember(container) { AppViewModelFactory(container) }

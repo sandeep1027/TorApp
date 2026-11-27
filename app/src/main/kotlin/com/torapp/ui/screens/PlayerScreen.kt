@@ -502,7 +502,8 @@ fun PlayerScreen(
         player.addListener(listener)
         player.setHandleAudioBecomingNoisy(true)
         player.repeatMode = Player.REPEAT_MODE_OFF
-        PlaybackBridge.attach(player) { player.pause() }
+        val playbackRoute = if (isDirect || stream) "downloads" else "player/$id"
+        PlaybackBridge.attach(player, playbackRoute) { player.pause() }
         onDispose {
             savePosition()
             countdownJob?.cancel()
@@ -516,7 +517,9 @@ fun PlayerScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
-                    if (player.isPlaying) PlaybackService.start(context)
+                    if (player.isPlaying && appSettings.playbackNotifications) {
+                        PlaybackService.start(context)
+                    }
                 }
                 Lifecycle.Event.ON_START -> PlaybackService.stop(context)
                 else -> Unit

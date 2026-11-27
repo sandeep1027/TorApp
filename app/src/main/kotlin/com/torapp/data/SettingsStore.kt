@@ -38,6 +38,10 @@ data class AppSettings(
     val realDebridToken: String = "",
     /** User-supplied OpenSubtitles.com API key; empty disables online search. */
     val subtitleApiKey: String = "",
+    val downloadNotifications: Boolean = true,
+    val completionNotifications: Boolean = true,
+    val watchlistNotifications: Boolean = true,
+    val playbackNotifications: Boolean = true,
     /** Persisted SAF tree URI for exporting completed files. */
     val exportTreeUri: String = "",
     /** Delete the file(s) when playback reaches the end. */
@@ -129,6 +133,10 @@ class SettingsStore(context: Context) {
             torboxToken = prefs.getString(KEY_TORBOX_TOKEN, "").orEmpty(),
             realDebridToken = prefs.getString(KEY_REAL_DEBRID_TOKEN, "").orEmpty(),
             subtitleApiKey = prefs.getString(KEY_SUBTITLE_API_KEY, "").orEmpty(),
+            downloadNotifications = prefs.getBoolean(KEY_NOTIFY_DOWNLOADS, true),
+            completionNotifications = prefs.getBoolean(KEY_NOTIFY_COMPLETIONS, true),
+            watchlistNotifications = prefs.getBoolean(KEY_NOTIFY_WATCHLIST, true),
+            playbackNotifications = prefs.getBoolean(KEY_NOTIFY_PLAYBACK, true),
             exportTreeUri = prefs.getString(KEY_EXPORT_TREE, "").orEmpty(),
             autoDeleteWatched = prefs.getBoolean(KEY_AUTO_DELETE_WATCHED, false),
             cleanupAfterDays = prefs.getInt(KEY_CLEANUP_DAYS, 0).coerceAtLeast(0),
@@ -157,6 +165,10 @@ class SettingsStore(context: Context) {
             .putString(KEY_TORBOX_TOKEN, settings.torboxToken)
             .putString(KEY_REAL_DEBRID_TOKEN, settings.realDebridToken)
             .putString(KEY_SUBTITLE_API_KEY, settings.subtitleApiKey)
+            .putBoolean(KEY_NOTIFY_DOWNLOADS, settings.downloadNotifications)
+            .putBoolean(KEY_NOTIFY_COMPLETIONS, settings.completionNotifications)
+            .putBoolean(KEY_NOTIFY_WATCHLIST, settings.watchlistNotifications)
+            .putBoolean(KEY_NOTIFY_PLAYBACK, settings.playbackNotifications)
             .putString(KEY_EXPORT_TREE, settings.exportTreeUri)
             .putBoolean(KEY_AUTO_DELETE_WATCHED, settings.autoDeleteWatched)
             .putInt(KEY_CLEANUP_DAYS, settings.cleanupAfterDays)
@@ -186,6 +198,10 @@ class SettingsStore(context: Context) {
         const val KEY_TORBOX_TOKEN = "torbox_token"
         const val KEY_REAL_DEBRID_TOKEN = "real_debrid_token"
         const val KEY_SUBTITLE_API_KEY = "subtitle_api_key"
+        const val KEY_NOTIFY_DOWNLOADS = "notify_downloads"
+        const val KEY_NOTIFY_COMPLETIONS = "notify_completions"
+        const val KEY_NOTIFY_WATCHLIST = "notify_watchlist"
+        const val KEY_NOTIFY_PLAYBACK = "notify_playback"
         const val KEY_EXPORT_TREE = "export_tree"
         const val KEY_AUTO_DELETE_WATCHED = "auto_delete_watched"
         const val KEY_CLEANUP_DAYS = "cleanup_after_days"

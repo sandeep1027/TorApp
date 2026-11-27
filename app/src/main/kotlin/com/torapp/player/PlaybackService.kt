@@ -1,5 +1,6 @@
 package com.torapp.player
 
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -10,18 +11,21 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
-import com.torapp.MainActivity
+import com.torapp.service.NotificationHelper
 import com.torapp.R
 
 object PlaybackBridge {
     @Volatile private var player: Player? = null
     @Volatile private var onClose: (() -> Unit)? = null
+    @Volatile private var playbackRoute: String? = null
 
-    fun attach(player: Player, close: () -> Unit) {
+    fun attach(player: Player, route: String? = null, close: () -> Unit) {
         this.player = player
+        this.playbackRoute = route
         this.onClose = close
     }
 
@@ -29,6 +33,7 @@ object PlaybackBridge {
         if (this.player === player) {
             this.player = null
             this.onClose = null
+            playbackRoute = null
         }
     }
 
@@ -37,6 +42,25 @@ object PlaybackBridge {
         runCatching { player?.pause() }
         onClose = null
     }
+
+    fun isPlaying(): Boolean = player?.isPlaying == true
+
+    fun hasNext(): Boolean = player?.hasNextMediaItem() == true
+
+    fun toggle() {
+        val current = player ?: return
+        if (current.isPlaying) current.pause() else current.play()
+    }
+
+    fun next() {
+        val current = player ?: return
+        if (current.hasNextMediaItem()) {
+            current.seekToNextMediaItem()
+            current.play()
+        }
+    }
+
+    fun route(): String? = playbackRoute
 }
 
 class PlaybackService : Service() {
@@ -52,11 +76,21 @@ class PlaybackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_CLOSE) {
-            PlaybackBridge.stop()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_CLOSE -> {
+                PlaybackBridge.stop()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_TOGGLE -> {
+                PlaybackBridge.toggle()
+                updateNotification()
+            }
+            ACTION_NEXT -> {
+                PlaybackBridge.next()
+                updateNotification()
+            }
         }
         return START_STICKY
     }
@@ -64,27 +98,53 @@ class PlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun buildNotification() = run {
-        val open = PendingIntent.getActivity(
+        val open = NotificationHelper.openIntent(this, PlaybackBridge.route(), 0)
+        val toggle = PendingIntent.getService(
             this,
-            0,
-            Intent(this, MainActivity::class.java),
+            1,
+            Intent(this, PlaybackService::class.java).setAction(ACTION_TOGGLE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val next = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, PlaybackService::class.java).setAction(ACTION_NEXT),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val close = PendingIntent.getService(
             this,
-            1,
+            3,
             Intent(this, PlaybackService::class.java).setAction(ACTION_CLOSE),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_download)
             .setContentTitle("Playing in background")
             .setContentText("TorApp is still playing audio/video")
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", close)
-            .build()
+            .addAction(
+                if (PlaybackBridge.isPlaying()) {
+                    android.R.drawable.ic_media_pause
+                } else {
+                    android.R.drawable.ic_media_play
+                },
+                if (PlaybackBridge.isPlaying()) "Pause" else "Play",
+                toggle,
+            )
+        if (PlaybackBridge.hasNext()) {
+            builder.addAction(android.R.drawable.ic_media_next, "Next", next)
+        }
+        builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", close)
+        builder.build()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun updateNotification() {
+        runCatching {
+            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, buildNotification())
+        }
     }
 
     private fun createChannel() {
@@ -105,6 +165,8 @@ class PlaybackService : Service() {
         private const val CHANNEL_ID = "playback"
         private const val NOTIFICATION_ID = 4103
         private const val ACTION_CLOSE = "com.torapp.action.CLOSE_PLAYBACK"
+        private const val ACTION_TOGGLE = "com.torapp.action.TOGGLE_PLAYBACK"
+        private const val ACTION_NEXT = "com.torapp.action.NEXT_PLAYBACK"
 
         fun start(context: Context) {
             runCatching {

@@ -47,7 +47,7 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - **Seed manager**: completed torrents remain visible as SEEDING with a Stop seeding action
 - **Watchlist / RSS**: query rules and magnet RSS feeds are checked while TorApp runs and by WorkManager while it is closed; new matches queue automatically
 - **Background automation**: WorkManager watchlist checks, maintenance/retention, and scheduled-download activation
-- **Notifications**: completion and watchlist-match alerts, with Pause all / Resume all actions on the download notification
+- **Notifications**: completion and watchlist-match alerts; per-download Pause/Resume/Cancel notifications; Pause all / Resume all summary; deep links to the exact download/player; background playback Play/Pause/Next/Close controls; category toggles in Settings
 - **Storage & cleanup**: usage/free-space display, optional auto-delete after watching, and retention cleanup for finished items
 - **Backup & restore**: JSON export/import of queue, history, settings and debrid tokens through SAF
 - **Debrid account status**: check provider premium/expiry from Settings after saving a token

@@ -290,6 +290,10 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
     fun setTorboxToken(value: String) = store.update { it.copy(torboxToken = value.trim()) }
     fun setRealDebridToken(value: String) = store.update { it.copy(realDebridToken = value.trim()) }
     fun setSubtitleApiKey(value: String) = store.update { it.copy(subtitleApiKey = value.trim()) }
+    fun setDownloadNotifications(value: Boolean) = store.update { it.copy(downloadNotifications = value) }
+    fun setCompletionNotifications(value: Boolean) = store.update { it.copy(completionNotifications = value) }
+    fun setWatchlistNotifications(value: Boolean) = store.update { it.copy(watchlistNotifications = value) }
+    fun setPlaybackNotifications(value: Boolean) = store.update { it.copy(playbackNotifications = value) }
     fun setDebridEnabled(value: Boolean) = store.update { it.copy(debridEnabled = value) }
     fun setDebridCachedOnly(value: Boolean) =
         store.update { it.copy(debridCachedOnly = value) }

@@ -1,27 +1,22 @@
 package com.torapp.service
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
-import androidx.core.content.ContextCompat
-import com.torapp.MainActivity
 import com.torapp.R
 import com.torapp.TorApp
+import com.torapp.core.format.formatBytesPerSec
 import com.torapp.data.DownloadRecord
 import com.torapp.data.DownloadStatus
-import com.torapp.core.format.formatBytesPerSec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,6 +25,7 @@ import kotlinx.coroutines.launch
 
 class DownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val childIds = mutableSetOf<Int>()
 
     override fun onCreate() {
         super.onCreate()
@@ -47,6 +43,7 @@ class DownloadService : Service() {
                     it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
                 }
                 if (running.isEmpty()) {
+                    cancelChildNotifications()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                     return@collect
@@ -61,6 +58,7 @@ class DownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        cancelChildNotifications()
         scope.cancel()
         super.onDestroy()
     }
@@ -80,17 +78,13 @@ class DownloadService : Service() {
                 formatBytesPerSec(speed).takeIf { it.isNotEmpty() }?.let { append(" · ").append(it) }
             }
         }
-        val open = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle("TorApp")
+            .setContentTitle("TorApp downloads")
             .setContentText(text)
-            .setContentIntent(open)
+            .setContentIntent(NotificationHelper.openIntent(this, "downloads", 0))
+            .setGroup(GROUP)
+            .setGroupSummary(true)
             .addAction(
                 android.R.drawable.ic_media_pause,
                 "Pause all",
@@ -110,19 +104,89 @@ class DownloadService : Service() {
 
     @SuppressLint("MissingPermission")
     private fun notifyProgress(records: List<DownloadRecord>) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
+        if (!NotificationHelper.canPost(this)) return
+        val showChildren = (application as TorApp).container.settings.current.downloadNotifications
+        val current = records.filter {
+            it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
         }
+
+        if (showChildren) {
+            val desired = current.map { childId(it.id) }.toSet()
+            current.forEach(::notifyChild)
+            (childIds - desired).forEach {
+                NotificationManagerCompat.from(this).cancel(it)
+            }
+            childIds.clear()
+            childIds.addAll(desired)
+        } else {
+            cancelChildNotifications()
+        }
+
         runCatching {
             NotificationManagerCompat.from(this)
                 .notify(NOTIFICATION_ID, buildNotification(records))
         }
     }
+
+    @SuppressLint("MissingPermission")
+    private fun notifyChild(record: DownloadRecord) {
+        val active = record.status == DownloadStatus.DOWNLOADING
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_download)
+            .setContentTitle(record.name)
+            .setContentText(
+                if (active) {
+                    "${record.progress}% · ${formatBytesPerSec(record.speed)}"
+                } else {
+                    "Queued"
+                },
+            )
+            .setContentIntent(
+                NotificationHelper.openIntent(
+                    this,
+                    "torrent/${record.id}",
+                    childId(record.id),
+                ),
+            )
+            .setGroup(GROUP)
+            .setOnlyAlertOnce(true)
+            .setOngoing(false)
+            .setShowWhen(false)
+
+        if (active) {
+            builder.setProgress(100, record.progress, false)
+            builder.addAction(
+                android.R.drawable.ic_media_pause,
+                "Pause",
+                NotificationHelper.action(this, DownloadActionReceiver.ACTION_PAUSE, record.id),
+            )
+        } else {
+            builder.setProgress(0, 0, true)
+            builder.addAction(
+                android.R.drawable.ic_media_play,
+                "Resume",
+                NotificationHelper.action(this, DownloadActionReceiver.ACTION_RESUME, record.id),
+            )
+        }
+        builder.addAction(
+            android.R.drawable.ic_menu_close_clear_cancel,
+            "Cancel",
+            NotificationHelper.action(this, DownloadActionReceiver.ACTION_CANCEL, record.id),
+        )
+        runCatching {
+            NotificationManagerCompat.from(this).notify(childId(record.id), builder.build())
+        }
+    }
+
+    private fun cancelChildNotifications() {
+        childIds.forEach {
+            runCatching { NotificationManagerCompat.from(this).cancel(it) }
+        }
+        childIds.clear()
+    }
+
+    private fun childId(id: String): Int =
+        CHILD_ID_BASE + ((id.hashCode() and 0x7fffffff) % 100_000)
 
     private fun createChannel() {
         val manager = getSystemService(NotificationManager::class.java)
@@ -140,12 +204,10 @@ class DownloadService : Service() {
     companion object {
         private const val CHANNEL_ID = "downloads"
         private const val NOTIFICATION_ID = 4101
+        private const val GROUP = "torapp_downloads"
+        private const val CHILD_ID_BASE = 5000
 
         fun start(context: Context) {
-            // Called only while an Activity is visible. A normal startService
-            // has no five-second startForeground deadline, which the debug
-            // build's slow first frame can otherwise miss; onCreate still calls
-            // startForeground before doing anything else.
             runCatching {
                 context.startService(Intent(context, DownloadService::class.java))
             }
@@ -153,7 +215,7 @@ class DownloadService : Service() {
 
         fun startForeground(context: Context) {
             runCatching {
-                ContextCompat.startForegroundService(
+                androidx.core.content.ContextCompat.startForegroundService(
                     context,
                     Intent(context, DownloadService::class.java),
                 )

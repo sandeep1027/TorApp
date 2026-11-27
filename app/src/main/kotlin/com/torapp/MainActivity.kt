@@ -8,15 +8,26 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.lifecycleScope
 import com.torapp.ui.TorAppRoot
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val deepLink = MutableStateFlow<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { TorAppRoot() }
+        setContent {
+            val route by deepLink.collectAsState()
+            TorAppRoot(
+                deepLinkRoute = route,
+                onDeepLinkConsumed = { deepLink.value = null },
+            )
+        }
         handleIntent(intent)
     }
 
@@ -44,6 +55,10 @@ class MainActivity : ComponentActivity() {
      */
     private fun handleIntent(intent: Intent?) {
         val container = (application as TorApp).container
+        intent?.getStringExtra(EXTRA_ROUTE)?.takeIf { it.isNotBlank() }?.let {
+            deepLink.value = it
+            return
+        }
         val torrentUri = torrentUriFrom(intent)
         if (torrentUri != null) {
             val displayName = displayName(torrentUri)
@@ -103,4 +118,8 @@ class MainActivity : ComponentActivity() {
             if (cursor.moveToFirst()) cursor.getString(0) else null
         }
     }.getOrNull()
+
+    companion object {
+        const val EXTRA_ROUTE = "com.torapp.extra.ROUTE"
+    }
 }
