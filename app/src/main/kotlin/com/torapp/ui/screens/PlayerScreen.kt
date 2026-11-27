@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Timer
@@ -57,6 +58,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -79,6 +81,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,7 +117,9 @@ import com.torapp.ui.components.EmptyState
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -182,6 +187,18 @@ fun PlayerScreen(
     var subtitleBackground by remember {
         mutableStateOf(playerPrefs.getBoolean("subtitle_background", true))
     }
+    var subtitleColor by remember {
+        mutableIntStateOf(
+            playerPrefs.getInt("subtitle_color", android.graphics.Color.WHITE),
+        )
+    }
+    var subtitleEdge by remember {
+        mutableIntStateOf(
+            playerPrefs.getInt("subtitle_edge", CaptionStyleCompat.EDGE_TYPE_NONE),
+        )
+    }
+    var nextCountdown by remember { mutableStateOf<Int?>(null) }
+    var countdownJob by remember { mutableStateOf<Job?>(null) }
     var audioOnly by remember { mutableStateOf(false) }
     var sleepMenu by remember { mutableStateOf(false) }
     var sleepUntil by remember { mutableStateOf<Long?>(null) }
@@ -240,6 +257,38 @@ fun PlayerScreen(
 
     val player = remember { ExoPlayer.Builder(context).build() }
     val exoPlayer = player
+    val playerScope = rememberCoroutineScope()
+    player.pauseAtEndOfMediaItems = true
+
+    fun cancelNextCountdown() {
+        countdownJob?.cancel()
+        countdownJob = null
+        nextCountdown = null
+    }
+
+    fun startNextCountdown() {
+        if (!player.hasNextMediaItem()) return
+        cancelNextCountdown()
+        countdownJob = playerScope.launch {
+            for (remaining in 5 downTo 1) {
+                nextCountdown = remaining
+                delay(1_000)
+            }
+            nextCountdown = null
+            if (player.hasNextMediaItem()) {
+                player.seekToNextMediaItem()
+                player.play()
+            }
+        }
+    }
+
+    fun playNextNow() {
+        cancelNextCountdown()
+        if (player.hasNextMediaItem()) {
+            player.seekToNextMediaItem()
+            player.play()
+        }
+    }
     val resumePrefs = remember {
         context.getSharedPreferences("torapp_resume", Context.MODE_PRIVATE)
     }
@@ -322,10 +371,12 @@ fun PlayerScreen(
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 currentIndex = player.currentMediaItemIndex.coerceAtLeast(0)
                 resumeLoadedFor = -1
+                cancelNextCountdown()
             }
 
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+                if (playing) cancelNextCountdown()
                 if (!playing) savePosition()
             }
 
@@ -339,6 +390,7 @@ fun PlayerScreen(
                         resumeLoadedFor = index
                     }
                 }
+                if (playbackState == Player.STATE_ENDED) startNextCountdown()
             }
 
             override fun onPlayerError(playerError: PlaybackException) {
@@ -354,6 +406,7 @@ fun PlayerScreen(
         player.repeatMode = Player.REPEAT_MODE_OFF
         onDispose {
             savePosition()
+            countdownJob?.cancel()
             player.removeListener(listener)
             player.release()
         }
@@ -447,17 +500,21 @@ fun PlayerScreen(
                 view.player = exoPlayer
                 view.resizeMode = resizeMode
                 view.subtitleView?.apply {
-                    setApplyEmbeddedStyles(true)
-                    setApplyEmbeddedFontSizes(true)
+                    setApplyEmbeddedStyles(false)
+                    setApplyEmbeddedFontSizes(false)
                     setFractionalTextSize(0.055f * subtitleScale)
                     setBottomPaddingFraction(0.08f)
                     setStyle(
                         CaptionStyleCompat(
-                            android.graphics.Color.WHITE,
+                            subtitleColor,
                             if (subtitleBackground) 0x99000000.toInt() else android.graphics.Color.TRANSPARENT,
                             android.graphics.Color.TRANSPARENT,
-                            CaptionStyleCompat.EDGE_TYPE_NONE,
-                            android.graphics.Color.WHITE,
+                            subtitleEdge,
+                            if (subtitleEdge == CaptionStyleCompat.EDGE_TYPE_NONE) {
+                                android.graphics.Color.WHITE
+                            } else {
+                                android.graphics.Color.BLACK
+                            },
                             null,
                         ),
                     )
@@ -751,6 +808,11 @@ fun PlayerScreen(
                     IconButton(onClick = { player.seekBy(10_000L) }) {
                         Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10 seconds", tint = Color.White, modifier = Modifier.size(36.dp))
                     }
+                    if (player.hasNextMediaItem()) {
+                        IconButton(onClick = ::playNextNow) {
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next item", tint = Color.White, modifier = Modifier.size(32.dp))
+                        }
+                    }
                 }
 
                 Column(
@@ -820,6 +882,31 @@ fun PlayerScreen(
                             color = Color.White.copy(alpha = 0.55f),
                         )
                     }
+                }
+            }
+        }
+
+        nextCountdown?.let { remaining ->
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 92.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = Color.Black.copy(alpha = 0.86f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Next in ${remaining}s",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    TextButton(onClick = { cancelNextCountdown() }) { Text("Cancel") }
+                    TextButton(onClick = { playNextNow() }) { Text("Play next") }
                 }
             }
         }
@@ -960,10 +1047,21 @@ fun PlayerScreen(
                 subtitleBackground = value
                 playerPrefs.edit().putBoolean("subtitle_background", value).apply()
             },
+            subtitleColor = subtitleColor,
+            onSubtitleColor = { value ->
+                subtitleColor = value
+                playerPrefs.edit().putInt("subtitle_color", value).apply()
+            },
+            subtitleEdge = subtitleEdge,
+            onSubtitleEdge = { value ->
+                subtitleEdge = value
+                playerPrefs.edit().putInt("subtitle_edge", value).apply()
+            },
         )
     }
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TracksSheet(
@@ -975,6 +1073,10 @@ private fun TracksSheet(
     onSubtitleScale: (Float) -> Unit,
     subtitleBackground: Boolean,
     onSubtitleBackground: (Boolean) -> Unit,
+    subtitleColor: Int,
+    onSubtitleColor: (Int) -> Unit,
+    subtitleEdge: Int,
+    onSubtitleEdge: (Int) -> Unit,
 ) {
     val textChoices = trackChoices(tracks, C.TRACK_TYPE_TEXT)
     val audioChoices = trackChoices(tracks, C.TRACK_TYPE_AUDIO)
@@ -1027,6 +1129,52 @@ private fun TracksSheet(
                         checked = subtitleBackground,
                         onCheckedChange = onSubtitleBackground,
                     )
+                }
+            }
+            item {
+                Text(
+                    text = "Subtitle colour",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        android.graphics.Color.WHITE to "White",
+                        android.graphics.Color.YELLOW to "Yellow",
+                        android.graphics.Color.CYAN to "Cyan",
+                    ).forEach { (colour, label) ->
+                        FilterChip(
+                            selected = subtitleColor == colour,
+                            onClick = { onSubtitleColor(colour) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
+            item {
+                Text(
+                    text = "Subtitle edge",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        CaptionStyleCompat.EDGE_TYPE_NONE to "None",
+                        CaptionStyleCompat.EDGE_TYPE_OUTLINE to "Outline",
+                        CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW to "Shadow",
+                    ).forEach { (edge, label) ->
+                        FilterChip(
+                            selected = subtitleEdge == edge,
+                            onClick = { onSubtitleEdge(edge) },
+                            label = { Text(label) },
+                        )
+                    }
                 }
             }
             item { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
