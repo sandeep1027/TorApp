@@ -132,6 +132,8 @@ fun PlayerScreen(
     val downloads by container.repository.downloads.collectAsStateWithLifecycle()
     val historyRecord = remember(history, id) { history.firstOrNull { it.id == id } }
     val downloadRecord = remember(downloads, id) { downloads.firstOrNull { it.id == id } }
+    val appSettings by container.settings.settings.collectAsStateWithLifecycle()
+    var autoDeleted by remember(id) { mutableStateOf(false) }
     val isDirect = directUrl != null
     val recordTitle = directTitle ?: historyRecord?.name ?: downloadRecord?.name ?: "Player"
     val files = remember(historyRecord, stream, isDirect) {
@@ -355,6 +357,23 @@ fun PlayerScreen(
             player.removeListener(listener)
             player.release()
         }
+    }
+
+    DisposableEffect(player, historyRecord?.id, appSettings.autoDeleteWatched) {
+        val deleteListener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED &&
+                    appSettings.autoDeleteWatched &&
+                    !autoDeleted &&
+                    historyRecord != null
+                ) {
+                    autoDeleted = true
+                    container.repository.removeHistory(historyRecord.id, true)
+                }
+            }
+        }
+        player.addListener(deleteListener)
+        onDispose { player.removeListener(deleteListener) }
     }
 
     LaunchedEffect(mediaItems) {

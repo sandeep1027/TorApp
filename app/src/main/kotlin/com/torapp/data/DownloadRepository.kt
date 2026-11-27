@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.StatFs
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.annotation.RequiresApi
@@ -625,6 +626,63 @@ class DownloadRepository(
                 records.forEach { deleteData(it.dir, it.name) }
             }
         }
+    }
+
+    suspend fun storageUsage(): StorageUsage = withContext(Dispatchers.IO) {
+        val dir = File(settings.current.downloadDir)
+        val used = if (dir.exists()) {
+            dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        } else {
+            0L
+        }
+        val free = runCatching {
+            StatFs(dir.absolutePath).availableBytes
+        }.getOrElse {
+            runCatching { StatFs(context.filesDir.absolutePath).availableBytes }.getOrDefault(0L)
+        }
+        StorageUsage(usedBytes = used, freeBytes = free)
+    }
+
+    /** Delete history and files older than [days]; returns the number removed. */
+    suspend fun cleanupOldHistory(days: Int): Int = withContext(Dispatchers.IO) {
+        if (days <= 0) return@withContext 0
+        val cutoff = System.currentTimeMillis() - days * 86_400_000L
+        val old = _history.value.filter { it.completedAt < cutoff }
+        if (old.isEmpty()) return@withContext 0
+        old.forEach { record ->
+            engine.remove(record.id)
+            deleteData(record.dir, record.name)
+        }
+        _history.update { current -> current.filterNot { it in old } }
+        stateStore.saveHistory(_history.value)
+        old.size
+    }
+
+    /** Restore a backup without starting transfers or seeding. */
+    fun replaceFromBackup(
+        downloads: List<DownloadRecord>,
+        history: List<HistoryRecord>,
+    ) {
+        directJobs.values.forEach { it.cancel() }
+        directJobs.clear()
+        seedJobs.values.forEach { it.cancel() }
+        seedJobs.clear()
+        engine.stop()
+        _downloads.value = downloads.map {
+            it.copy(
+                status = DownloadStatus.PAUSED,
+                scheduledAt = null,
+                speed = 0,
+                peers = 0,
+                etaSeconds = null,
+            )
+        }
+        _history.value = history
+        scope.launch {
+            stateStore.saveDownloads(_downloads.value)
+            stateStore.saveHistory(_history.value)
+        }
+        ensureService()
     }
 
     fun shutdown() {

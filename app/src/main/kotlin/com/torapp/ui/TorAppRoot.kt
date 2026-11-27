@@ -67,6 +67,7 @@ import com.torapp.ui.screens.PlayerScreen
 import com.torapp.ui.screens.SearchScreen
 import com.torapp.ui.screens.SettingsScreen
 import com.torapp.ui.screens.TorrentDetailsScreen
+import com.torapp.ui.screens.WatchlistScreen
 import com.torapp.ui.theme.TorAppTheme
 import kotlinx.coroutines.launch
 
@@ -342,6 +343,42 @@ fun TorAppRoot() {
                     SettingsScreen(
                         viewModel = settingsVm,
                         debrid = container.debrid,
+                        onNotice = { message ->
+                            scope.launch { snackbarHostState.showSnackbar(message) }
+                        },
+                        onOpenWatchlist = { navController.navigate("watchlist") },
+                        onExportBackup = { uri ->
+                            scope.launch {
+                                val ok = container.backupManager.export(uri)
+                                snackbarHostState.showSnackbar(
+                                    if (ok) "Backup exported" else "Backup export failed",
+                                )
+                            }
+                        },
+                        onImportBackup = { uri ->
+                            scope.launch {
+                                val ok = container.backupManager.import(uri)
+                                snackbarHostState.showSnackbar(
+                                    if (ok) "Backup restored; downloads are paused" else "Restore failed",
+                                )
+                            }
+                        },
+                        onCleanupHistory = { days ->
+                            scope.launch {
+                                val removed = container.repository.cleanupOldHistory(days)
+                                snackbarHostState.showSnackbar("Removed $removed old item(s)")
+                            }
+                        },
+                    )
+                }
+                composable("watchlist") {
+                    val watchVm: WatchlistViewModel = viewModel(
+                        key = "watchlist",
+                        factory = factory,
+                    )
+                    WatchlistScreen(
+                        viewModel = watchVm,
+                        onBack = { navController.popBackStack() },
                         onNotice = { message ->
                             scope.launch { snackbarHostState.showSnackbar(message) }
                         },

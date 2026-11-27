@@ -5,6 +5,9 @@ import com.torapp.data.DebridRepository
 import com.torapp.data.DownloadRepository
 import com.torapp.data.OkHttpHttpFetcher
 import com.torapp.data.SettingsStore
+import com.torapp.data.BackupManager
+import com.torapp.data.WatchManager
+import com.torapp.data.WatchStore
 import com.torapp.data.UpdateChecker
 import com.torapp.data.UpdateInstaller
 import com.torapp.engine.LibtorrentEngine
@@ -22,19 +25,32 @@ class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
     val settings = SettingsStore(appContext)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val fetcher = RetryingHttpFetcher(OkHttpHttpFetcher())
     val sourceRegistry = SourceRegistry(fetcher)
     val searchService = SearchService(sourceRegistry.sources)
     val engine: TorrentEngine = LibtorrentEngine()
     val debrid = DebridRepository(fetcher, settings)
     val repository = DownloadRepository(appContext, settings, engine, debrid)
+    val watchManager = WatchManager(
+        WatchStore(appContext),
+        searchService,
+        fetcher,
+        repository,
+        scope,
+    )
+    val backupManager = BackupManager(appContext, settings, repository)
     val updateChecker = UpdateChecker(fetcher)
     val installer = UpdateInstaller(appContext)
     val streamServer = com.torapp.stream.StreamServer(appContext, repository)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     fun start() {
         repository.start()
+        watchManager.start()
+        scope.launch {
+            val days = settings.current.cleanupAfterDays
+            if (days > 0) repository.cleanupOldHistory(days)
+        }
         scope.launch {
             settings.settings.collect { current ->
                 engine.setRateLimits(

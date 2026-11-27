@@ -6,11 +6,15 @@ import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
 
+@Serializable
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
 
+@Serializable
 enum class PlayerPreference { BUILT_IN, EXTERNAL }
 
+@Serializable
 data class AppSettings(
     val downloadDir: String,
     val theme: ThemeMode = ThemeMode.DARK,
@@ -34,6 +38,10 @@ data class AppSettings(
     val realDebridToken: String = "",
     /** Persisted SAF tree URI for exporting completed files. */
     val exportTreeUri: String = "",
+    /** Delete the file(s) when playback reaches the end. */
+    val autoDeleteWatched: Boolean = false,
+    /** Delete history and files older than this many days; 0 disables cleanup. */
+    val cleanupAfterDays: Int = 0,
 )
 
 class SettingsStore(context: Context) {
@@ -70,6 +78,12 @@ class SettingsStore(context: Context) {
 
     fun resetDownloadDir() {
         update { it.copy(downloadDir = defaultDownloadDir(appContext)) }
+    }
+
+    /** Restore a full settings document from a backup. */
+    fun replaceAll(settings: AppSettings) {
+        _settings.value = settings
+        write(settings)
     }
 
     fun ensureDownloadDir(): File {
@@ -113,6 +127,8 @@ class SettingsStore(context: Context) {
             torboxToken = prefs.getString(KEY_TORBOX_TOKEN, "").orEmpty(),
             realDebridToken = prefs.getString(KEY_REAL_DEBRID_TOKEN, "").orEmpty(),
             exportTreeUri = prefs.getString(KEY_EXPORT_TREE, "").orEmpty(),
+            autoDeleteWatched = prefs.getBoolean(KEY_AUTO_DELETE_WATCHED, false),
+            cleanupAfterDays = prefs.getInt(KEY_CLEANUP_DAYS, 0).coerceAtLeast(0),
         )
     }
 
@@ -138,6 +154,8 @@ class SettingsStore(context: Context) {
             .putString(KEY_TORBOX_TOKEN, settings.torboxToken)
             .putString(KEY_REAL_DEBRID_TOKEN, settings.realDebridToken)
             .putString(KEY_EXPORT_TREE, settings.exportTreeUri)
+            .putBoolean(KEY_AUTO_DELETE_WATCHED, settings.autoDeleteWatched)
+            .putInt(KEY_CLEANUP_DAYS, settings.cleanupAfterDays)
             .apply()
     }
 
@@ -164,6 +182,8 @@ class SettingsStore(context: Context) {
         const val KEY_TORBOX_TOKEN = "torbox_token"
         const val KEY_REAL_DEBRID_TOKEN = "real_debrid_token"
         const val KEY_EXPORT_TREE = "export_tree"
+        const val KEY_AUTO_DELETE_WATCHED = "auto_delete_watched"
+        const val KEY_CLEANUP_DAYS = "cleanup_after_days"
     }
 }
 

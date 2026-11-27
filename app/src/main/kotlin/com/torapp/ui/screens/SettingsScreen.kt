@@ -33,6 +33,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.torapp.BuildConfig
 import com.torapp.core.debrid.DebridProvider
+import com.torapp.core.format.formatBytes
 import com.torapp.data.DebridRepository
 import com.torapp.data.PlayerPreference
 import com.torapp.data.ThemeMode
@@ -57,6 +59,8 @@ import com.torapp.ui.SettingsViewModel
 import com.torapp.ui.components.PageHeader
 import com.torapp.ui.components.SectionCard
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 @Composable
@@ -64,10 +68,38 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     debrid: DebridRepository,
     onNotice: (String) -> Unit,
+    onOpenWatchlist: () -> Unit,
+    onExportBackup: (Uri) -> Unit,
+    onImportBackup: (Uri) -> Unit,
+    onCleanupHistory: (Int) -> Unit,
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val installedPlayers = remember(context) { ExternalPlayer.installed(context) }
+    val backupExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> uri?.let(onExportBackup) }
+    val backupImport = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> uri?.let(onImportBackup) }
+    var storageUsed by remember { mutableStateOf(0L) }
+    var storageFree by remember { mutableStateOf(0L) }
+    var cleanupDays by remember(settings.cleanupAfterDays) {
+        mutableStateOf(settings.cleanupAfterDays.takeIf { it > 0 }?.toString().orEmpty())
+    }
+    LaunchedEffect(settings.downloadDir) {
+        withContext(Dispatchers.IO) {
+            val dir = java.io.File(settings.downloadDir)
+            storageUsed = if (dir.exists()) {
+                dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            } else {
+                0L
+            }
+            storageFree = runCatching {
+                android.os.StatFs(dir.absolutePath).availableBytes
+            }.getOrDefault(0L)
+        }
+    }
     val exportPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -490,6 +522,64 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+        }
+
+        item {
+            SectionCard("Storage") {
+                Text(
+                    "${formatBytes(storageUsed)} used · ${formatBytes(storageFree)} free",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SettingSwitch(
+                    title = "Delete after watching",
+                    subtitle = "Remove the files when playback reaches the end",
+                    checked = settings.autoDeleteWatched,
+                    onChange = viewModel::setAutoDeleteWatched,
+                )
+                OutlinedTextField(
+                    value = cleanupDays,
+                    onValueChange = { cleanupDays = it.filter(Char::isDigit).take(4) },
+                    label = { Text("Delete finished older than days") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        val days = cleanupDays.toIntOrNull() ?: 0
+                        viewModel.setCleanupDays(days)
+                        onNotice(if (days == 0) "Automatic cleanup disabled" else "Cleanup set to $days days")
+                    }) { Text("Save") }
+                    Button(onClick = {
+                        val days = cleanupDays.toIntOrNull() ?: 0
+                        viewModel.setCleanupDays(days)
+                        onCleanupHistory(days)
+                    }) { Text("Clean now") }
+                }
+            }
+        }
+
+        item {
+            SectionCard("Watchlist & backup") {
+                Button(
+                    onClick = onOpenWatchlist,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Watchlist & RSS") }
+                OutlinedButton(
+                    onClick = { backupExport.launch("TorApp-backup-${System.currentTimeMillis()}.json") },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Export backup") }
+                OutlinedButton(
+                    onClick = { backupImport.launch(arrayOf("application/json")) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Import backup") }
+                Text(
+                    "Backups include queue, history, settings and debrid tokens. Keep the file private.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 

@@ -9,6 +9,8 @@ import com.torapp.data.DownloadStatus
 import com.torapp.data.PlayerPreference
 import com.torapp.data.SettingsStore
 import com.torapp.data.ThemeMode
+import com.torapp.data.WatchManager
+import com.torapp.data.WatchRule
 import com.torapp.engine.FilePriority
 import com.torapp.engine.TorrentDetail
 import com.torapp.core.model.SearchCategory
@@ -265,6 +267,9 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
         store.update { it.copy(seedRatioLimit = value.coerceIn(0f, 100f)) }
     fun setSeedTimeLimitMinutes(value: Int) =
         store.update { it.copy(seedTimeLimitMinutes = value.coerceIn(0, 100_000)) }
+    fun setAutoDeleteWatched(value: Boolean) = store.update { it.copy(autoDeleteWatched = value) }
+    fun setCleanupDays(value: Int) =
+        store.update { it.copy(cleanupAfterDays = value.coerceIn(0, 3650)) }
     fun setWifiOnly(value: Boolean) = store.update { it.copy(wifiOnly = value) }
     fun setChargingOnly(value: Boolean) = store.update { it.copy(chargingOnly = value) }
     fun setHideDead(value: Boolean) = store.update { it.copy(hideDead = value) }
@@ -406,6 +411,44 @@ class TorrentDetailsViewModel(
             url.startsWith("wss://")
 }
 
+class WatchlistViewModel(private val manager: WatchManager) : ViewModel() {
+    val rules = manager.rules
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    fun add(name: String, query: String, feedUrl: String, minSeeders: Int, intervalMinutes: Int) {
+        val label = name.ifBlank {
+            query.ifBlank { feedUrl.substringAfterLast('/').ifBlank { "Watchlist rule" } }
+        }
+        manager.add(
+            WatchRule(
+                id = java.util.UUID.randomUUID().toString(),
+                name = label,
+                query = query.trim(),
+                feedUrl = feedUrl.trim(),
+                minSeeders = minSeeders.coerceAtLeast(0),
+                intervalMinutes = intervalMinutes.coerceIn(15, 1440),
+            ),
+        )
+        _message.value = "Watchlist rule added"
+    }
+
+    fun toggle(id: String, enabled: Boolean) = manager.setEnabled(id, enabled)
+
+    fun delete(id: String) = manager.delete(id)
+
+    fun runNow(id: String) {
+        viewModelScope.launch {
+            val added = manager.runNow(id)
+            _message.value = if (added > 0) "$added new download(s) added" else "No new results"
+        }
+    }
+
+    fun clearMessage() {
+        _message.value = null
+    }
+}
+
 class AppViewModelFactory(
     private val container: AppContainer,
     private val torrentId: String? = null,
@@ -418,6 +461,8 @@ class AppViewModelFactory(
             DownloadsViewModel(container.repository) as T
         modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
             SettingsViewModel(container.settings) as T
+        modelClass.isAssignableFrom(WatchlistViewModel::class.java) ->
+            WatchlistViewModel(container.watchManager) as T
         modelClass.isAssignableFrom(TorrentDetailsViewModel::class.java) ->
             TorrentDetailsViewModel(
                 container.repository,
