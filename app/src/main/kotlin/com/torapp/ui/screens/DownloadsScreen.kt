@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
@@ -68,6 +69,7 @@ fun DownloadsScreen(
     viewModel: DownloadsViewModel,
     onStream: (String) -> Unit,
     onDetails: (String) -> Unit,
+    onSelectFiles: (String) -> Unit,
 ) {
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val active = downloads.filter {
@@ -108,6 +110,7 @@ fun DownloadsScreen(
                         onCancel = { viewModel.cancel(record.id) },
                         onStream = { onStream(record.id) },
                         onDetails = { onDetails(record.id) },
+                        onSelectFiles = { onSelectFiles(record.id) },
                     )
                 }
             }
@@ -124,18 +127,21 @@ private fun DownloadCard(
     onCancel: () -> Unit,
     onStream: () -> Unit,
     onDetails: () -> Unit,
+    onSelectFiles: () -> Unit,
 ) {
     val statusColor = when (record.status) {
         DownloadStatus.DOWNLOADING -> MaterialTheme.colorScheme.primary
         DownloadStatus.QUEUED -> MaterialTheme.colorScheme.tertiary
         DownloadStatus.PAUSED -> MaterialTheme.colorScheme.onSurfaceVariant
         DownloadStatus.FAILED -> Bad
+        DownloadStatus.SELECTING -> MaterialTheme.colorScheme.secondary
     }
     val statusText = when (record.status) {
         DownloadStatus.DOWNLOADING -> "Downloading"
         DownloadStatus.QUEUED -> "Queued"
         DownloadStatus.PAUSED -> "Paused"
         DownloadStatus.FAILED -> "Failed"
+        DownloadStatus.SELECTING -> "Select files"
     }
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -158,6 +164,7 @@ private fun DownloadCard(
                         imageVector = when (record.status) {
                             DownloadStatus.FAILED -> Icons.Rounded.ErrorOutline
                             DownloadStatus.PAUSED -> Icons.Rounded.Pause
+                            DownloadStatus.SELECTING -> Icons.Rounded.Checklist
                             else -> Icons.Rounded.CloudDownload
                         },
                         contentDescription = null,
@@ -195,8 +202,12 @@ private fun DownloadCard(
                     DownloadStatus.FAILED -> IconButton(onClick = onRetry) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Retry")
                     }
+                    DownloadStatus.SELECTING -> IconButton(onClick = onSelectFiles) {
+                        Icon(Icons.Rounded.Checklist, contentDescription = "Select files")
+                    }
                 }
                 val canStream = record.kind == DownloadKind.TORRENT &&
+                    record.status != DownloadStatus.SELECTING &&
                     record.downloadedBytes > 0 &&
                     record.status != DownloadStatus.FAILED &&
                     record.filePaths.any { isMediaFile(it) }

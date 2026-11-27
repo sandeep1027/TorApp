@@ -99,6 +99,9 @@ interface TorrentEngine {
 
     fun add(id: String, magnet: String, saveDir: String, sequential: Boolean)
 
+    /** Global libtorrent rate limits in bytes/second; 0 means unlimited. */
+    fun setRateLimits(downloadBytesPerSecond: Int, uploadBytesPerSecond: Int)
+
     /** Add an imported .torrent file; the id is its info hash. */
     fun addTorrent(id: String, torrentFile: File, saveDir: String, sequential: Boolean)
 
@@ -117,7 +120,6 @@ interface TorrentEngine {
 
     /** True when every piece covering this byte range is present; null when unattached. */
     fun isRangeAvailable(id: String, fileIndex: Int, start: Long, end: Long): Boolean?
-
     /** Ask libtorrent to fetch this file's piece range first, for streaming. */
     fun prioritizeStream(id: String, fileIndex: Int, byteOffset: Long)
 

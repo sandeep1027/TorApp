@@ -29,6 +29,7 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - Result detail sheet with hash, magnet, size, health, copy, download
 - Magnet paste from the clipboard, and `magnet:` share/VIEW intents
 - **Local `.torrent` import** from a content URI (share/VIEW or the in-app file picker); imported torrent files are persisted and resume after restart
+- **Per-file selection before download**: queue a magnet, wait for metadata, choose exactly which files to fetch, then start
 - Native downloads through libtorrent4j: DHT, trackers, magnets, sequential mode
 - Concurrent-download cap with queued promotion
 - Pause, resume, retry, cancel; progress, speed, peers, ETA
@@ -37,6 +38,9 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - Library with media detection, built-in ExoPlayer playback, multi-file playlists, PiP
 - **Just Player handoff** (`com.brouken.player`) remains available for completed files, with an automatic built-in Media3 fallback
 - **Built-in Media3 player is the default**: custom controls, seek/brightness/volume gestures, subtitle sidecars and track picker, playback speed, resize modes and PiP
+- **Continue watching**: per-file resume position is saved on pause/exit and restored when the player is ready
+- **Global speed limits**: download/upload KB/s limits in Settings, applied to the libtorrent session
+- **Debrid account status**: check provider premium/expiry from Settings after saving a token
 - **Local HTTP stream server** on `127.0.0.1` with Range support, a per-run path token, and a foreground Streaming service
 - **Progressive playback**: verified in the built-in Media3 player while a torrent is still downloading; active streams stay in TorApp, completed files can use Just Player
 - **Torrent details**: Status, Files, Trackers and Peers tabs with a one-second live refresh

@@ -39,6 +39,10 @@ class LibtorrentEngine : TorrentEngine {
     private var session: SessionManager? = null
     @Volatile
     private var failed: String? = null
+    @Volatile
+    private var downloadLimit = 0
+    @Volatile
+    private var uploadLimit = 0
 
     private val listener = object : AlertListener {
         override fun types(): IntArray? = null
@@ -54,6 +58,8 @@ class LibtorrentEngine : TorrentEngine {
             val created = SessionManager()
             try {
                 created.addListener(listener)
+                created.downloadRateLimit(downloadLimit)
+                created.uploadRateLimit(uploadLimit)
                 created.start()
                 session = created
                 failed = null
@@ -92,6 +98,17 @@ class LibtorrentEngine : TorrentEngine {
         val handle = find(manager, id) ?: return
         if (sequential) {
             handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD, TorrentFlags.SEQUENTIAL_DOWNLOAD)
+        }
+    }
+
+    override fun setRateLimits(downloadBytesPerSecond: Int, uploadBytesPerSecond: Int) {
+        downloadLimit = downloadBytesPerSecond.coerceAtLeast(0)
+        uploadLimit = uploadBytesPerSecond.coerceAtLeast(0)
+        session?.let { manager ->
+            runCatching {
+                manager.downloadRateLimit(downloadLimit)
+                manager.uploadRateLimit(uploadLimit)
+            }
         }
     }
 

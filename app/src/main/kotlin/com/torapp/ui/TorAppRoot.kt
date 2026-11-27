@@ -58,6 +58,7 @@ import com.torapp.data.UpdateInfo
 import com.torapp.stream.JustPlayer
 import com.torapp.stream.StreamService
 import com.torapp.ui.screens.DownloadsScreen
+import com.torapp.ui.screens.FileSelectionScreen
 import com.torapp.ui.screens.LibraryScreen
 import com.torapp.ui.screens.PlayerScreen
 import com.torapp.ui.screens.SearchScreen
@@ -277,6 +278,15 @@ fun TorAppRoot() {
                                 )
                             }
                         },
+                        onChooseFiles = { result ->
+                            if (searchVm.addForSelection(result)) {
+                                navController.navigate("downloads")
+                            } else {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("Could not queue this torrent")
+                                }
+                            }
+                        },
                     )
                 }
                 composable("downloads") {
@@ -284,6 +294,7 @@ fun TorAppRoot() {
                         viewModel = downloadsVm,
                         onStream = streamItem,
                         onDetails = { navController.navigate("torrent/$it") },
+                        onSelectFiles = { navController.navigate("select/$it") },
                     )
                 }
                 composable("library") {
@@ -316,6 +327,7 @@ fun TorAppRoot() {
                 composable("settings") {
                     SettingsScreen(
                         viewModel = settingsVm,
+                        debrid = container.debrid,
                         onNotice = { message ->
                             scope.launch { snackbarHostState.showSnackbar(message) }
                         },
@@ -335,6 +347,32 @@ fun TorAppRoot() {
                         onBack = { navController.popBackStack() },
                         onNotice = { message ->
                             scope.launch { snackbarHostState.showSnackbar(message) }
+                        },
+                    )
+                }
+                composable(
+                    route = "select/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                ) { entry ->
+                    val id = entry.arguments?.getString("id").orEmpty()
+                    val selectionVm: TorrentDetailsViewModel = viewModel(
+                        key = "select-$id",
+                        factory = AppViewModelFactory(container, id),
+                    )
+                    FileSelectionScreen(
+                        viewModel = selectionVm,
+                        onBack = { navController.popBackStack() },
+                        onStart = { selected ->
+                            scope.launch {
+                                val ok = container.repository.startSelected(id, selected)
+                                if (ok) {
+                                    navController.navigate("downloads")
+                                } else {
+                                    snackbarHostState.showSnackbar(
+                                        "Select at least one file after metadata arrives",
+                                    )
+                                }
+                            }
                         },
                     )
                 }

@@ -215,19 +215,44 @@ fun PlayerScreen(
 
     val player = remember { ExoPlayer.Builder(context).build() }
     val exoPlayer = player
+    val resumePrefs = remember {
+        context.getSharedPreferences("torapp_resume", Context.MODE_PRIVATE)
+    }
+    val resumeId = id.ifBlank { directTitle ?: "direct" }
+    var resumeLoadedFor by remember { mutableIntStateOf(-1) }
+    fun resumeKey(index: Int): String = "$resumeId:${index.coerceAtLeast(0)}"
+    fun savePosition() {
+        if (player.playbackState != Player.STATE_READY) return
+        val duration = player.duration
+        val position = player.currentPosition
+        val value = if (duration > 0 && position >= duration - 10_000) 0L else position
+        resumePrefs.edit()
+            .putLong(resumeKey(player.currentMediaItemIndex), value.coerceAtLeast(0L))
+            .apply()
+    }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 currentIndex = player.currentMediaItemIndex.coerceAtLeast(0)
+                resumeLoadedFor = -1
             }
 
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+                if (!playing) savePosition()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_READY) {
+                    val index = player.currentMediaItemIndex
+                    if (resumeLoadedFor != index) {
+                        val saved = resumePrefs.getLong(resumeKey(index), 0L)
+                        if (saved > 3_000L) player.seekTo(index, saved)
+                        resumeLoadedFor = index
+                    }
+                }
             }
 
             override fun onPlayerError(playerError: PlaybackException) {
@@ -242,6 +267,7 @@ fun PlayerScreen(
         player.setHandleAudioBecomingNoisy(true)
         player.repeatMode = Player.REPEAT_MODE_OFF
         onDispose {
+            savePosition()
             player.removeListener(listener)
             player.release()
         }

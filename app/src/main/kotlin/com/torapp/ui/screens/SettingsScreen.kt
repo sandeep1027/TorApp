@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -34,26 +36,33 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.torapp.BuildConfig
+import com.torapp.core.debrid.DebridProvider
+import com.torapp.data.DebridRepository
 import com.torapp.data.PlayerPreference
 import com.torapp.data.ThemeMode
+import com.torapp.data.label
 import com.torapp.stream.JustPlayer
 import com.torapp.ui.SettingsViewModel
 import com.torapp.ui.components.PageHeader
 import com.torapp.ui.components.SectionCard
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
+    debrid: DebridRepository,
     onNotice: (String) -> Unit,
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -80,6 +89,12 @@ fun SettingsScreen(
     }
     var realDebridToken by remember(settings.realDebridToken) {
         mutableStateOf(settings.realDebridToken)
+    }
+    var downloadLimit by remember(settings.downloadLimitKbps) {
+        mutableStateOf(settings.downloadLimitKbps.takeIf { it > 0 }?.toString().orEmpty())
+    }
+    var uploadLimit by remember(settings.uploadLimitKbps) {
+        mutableStateOf(settings.uploadLimitKbps.takeIf { it > 0 }?.toString().orEmpty())
     }
 
     LazyColumn(
@@ -242,6 +257,12 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (settings.torboxToken.isNotBlank()) {
+                        DebridAccountRow(debrid, DebridProvider.TORBOX)
+                    }
+                    if (settings.realDebridToken.isNotBlank()) {
+                        DebridAccountRow(debrid, DebridProvider.REAL_DEBRID)
+                    }
                 } else {
                     Text(
                         text = "Enable Debrid to add API keys and show the action on results.",
@@ -273,6 +294,32 @@ fun SettingsScreen(
                     valueRange = 0f..10f,
                     steps = 9,
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = downloadLimit,
+                        onValueChange = { value ->
+                            downloadLimit = value.filter(Char::isDigit).take(7)
+                            viewModel.setDownloadLimitKbps(downloadLimit.toIntOrNull() ?: 0)
+                        },
+                        label = { Text("Download KB/s") },
+                        supportingText = { Text("0 = unlimited") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = uploadLimit,
+                        onValueChange = { value ->
+                            uploadLimit = value.filter(Char::isDigit).take(7)
+                            viewModel.setUploadLimitKbps(uploadLimit.toIntOrNull() ?: 0)
+                        },
+                        label = { Text("Upload KB/s") },
+                        supportingText = { Text("0 = unlimited") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 SettingSwitch(
                     title = "Sequential download",
                     subtitle = "Fetch pieces in order so media can start sooner.",
@@ -431,6 +478,54 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(4.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun DebridAccountRow(
+    debrid: DebridRepository,
+    provider: DebridProvider,
+) {
+    var status by remember(provider) { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedButton(
+            enabled = !loading,
+            onClick = {
+                loading = true
+                scope.launch {
+                    status = runCatching { debrid.account(provider) }
+                        .fold(
+                            { account ->
+                                buildString {
+                                    append(account.label)
+                                    append(if (account.premium) " · Premium" else " · Free")
+                                    account.expiresAt?.takeIf { it.isNotBlank() }?.let {
+                                        append(" · until ")
+                                        append(it)
+                                    }
+                                }
+                            },
+                            { it.message ?: "Account check failed" },
+                        )
+                    loading = false
+                }
+            },
+        ) { Text("Check ${provider.label()}") }
+        if (loading) {
+            CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
+        }
+        status?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

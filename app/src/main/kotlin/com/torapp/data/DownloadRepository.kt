@@ -125,7 +125,9 @@ class DownloadRepository(
             }
         }
         _downloads.value = restored
-        for (record in restored.filter { it.status == DownloadStatus.DOWNLOADING }) {
+        for (record in restored.filter {
+            it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.SELECTING
+        }) {
             if (record.kind == DownloadKind.DEBRID) {
                 startDirect(record, targetFor(record))
             } else {
@@ -140,6 +142,46 @@ class DownloadRepository(
     fun addMagnet(input: String): Boolean {
         val parsed = parseInput(input) ?: return false
         add(parsed.infoHash, parsed.name, parsed.magnet, source = null)
+        return true
+    }
+
+    /** Queue a magnet but withhold all files until the user chooses them. */
+    fun addForSelection(input: String): Boolean {
+        val parsed = parseInput(input) ?: return false
+        add(
+            id = parsed.infoHash,
+            name = parsed.name,
+            magnet = parsed.magnet,
+            source = null,
+            selecting = true,
+        )
+        return true
+    }
+
+    /** Apply the chosen file set and start transferring. */
+    fun startSelected(id: String, selectedIndices: Set<Int>): Boolean {
+        val record = _downloads.value.firstOrNull { it.id == id } ?: return false
+        val detail = engine.details(id) ?: return false
+        if (selectedIndices.isEmpty()) return false
+        val priorities = detail.files.map { file ->
+            if (file.index in selectedIndices) FilePriority.NORMAL else FilePriority.IGNORE
+        }
+        if (!engine.setFilePriorities(id, priorities)) return false
+        engine.resume(id)
+        updateRecord(id) {
+            it.copy(
+                status = DownloadStatus.DOWNLOADING,
+                filePriorities = priorities.map { priority -> priority.ordinal },
+                totalBytes = detail.files
+                    .filter { file -> file.index in selectedIndices }
+                    .sumOf { file -> file.size },
+                error = null,
+            )
+        }
+        ensureService()
+        ensureTicker()
+        schedulePersist()
+        _notices.tryEmit("Downloading ${selectedIndices.size} selected file(s)")
         return true
     }
 
@@ -224,6 +266,7 @@ class DownloadRepository(
         source: String?,
         sizeBytes: Long = 0,
         torrentFile: String? = null,
+        selecting: Boolean = false,
     ) {
         val existing = _downloads.value.firstOrNull { it.id == id }
         if (existing != null) {
@@ -233,7 +276,7 @@ class DownloadRepository(
         }
         val dir = settings.ensureDownloadDir().absolutePath
         val max = settings.current.maxDownloads
-        val start = max <= 0 || activeCount() < max
+        val start = selecting || max <= 0 || activeCount() < max
         val record = DownloadRecord(
             id = id,
             name = name,
@@ -241,7 +284,11 @@ class DownloadRepository(
             torrentFile = torrentFile,
             source = source,
             dir = dir,
-            status = if (start) DownloadStatus.DOWNLOADING else DownloadStatus.QUEUED,
+            status = when {
+                selecting -> DownloadStatus.SELECTING
+                start -> DownloadStatus.DOWNLOADING
+                else -> DownloadStatus.QUEUED
+            },
             totalBytes = sizeBytes,
             addedAt = System.currentTimeMillis(),
         )
@@ -250,7 +297,11 @@ class DownloadRepository(
         schedulePersist()
         ensureService()
         ensureTicker()
-        _notices.tryEmit("Added: $name")
+        if (selecting) {
+            _notices.tryEmit("Fetching metadata: $name")
+        } else {
+            _notices.tryEmit("Added: $name")
+        }
     }
 
     fun pause(id: String) {
@@ -918,11 +969,17 @@ class DownloadRepository(
                         filePaths = event.filePaths,
                     )
                 }
-                val stored = updated?.filePriorities.orEmpty()
-                if (stored.isNotEmpty()) {
-                    val priorities = stored.mapNotNull { FilePriority.entries.getOrNull(it) }
-                    if (priorities.size == stored.size) {
-                        engine.setFilePriorities(event.id, priorities)
+                if (updated?.status == DownloadStatus.SELECTING) {
+                    val ignored = List(event.filePaths.size) { FilePriority.IGNORE }
+                    engine.setFilePriorities(event.id, ignored)
+                    engine.pause(event.id)
+                } else {
+                    val stored = updated?.filePriorities.orEmpty()
+                    if (stored.isNotEmpty()) {
+                        val priorities = stored.mapNotNull { FilePriority.entries.getOrNull(it) }
+                        if (priorities.size == stored.size) {
+                            engine.setFilePriorities(event.id, priorities)
+                        }
                     }
                 }
             }

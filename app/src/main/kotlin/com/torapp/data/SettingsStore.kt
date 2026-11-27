@@ -17,6 +17,8 @@ data class AppSettings(
     val maxDownloads: Int = 3,
     val keepSeeding: Boolean = false,
     val sequentialDownload: Boolean = true,
+    val downloadLimitKbps: Int = 0,
+    val uploadLimitKbps: Int = 0,
     val hideDead: Boolean = false,
     val trackers: List<String> = emptyList(),
     val playerPreference: PlayerPreference = PlayerPreference.BUILT_IN,
@@ -81,6 +83,8 @@ class SettingsStore(context: Context) {
             maxDownloads = prefs.getInt(KEY_MAX_DOWNLOADS, 3).coerceIn(0, 20),
             keepSeeding = prefs.getBoolean(KEY_KEEP_SEEDING, false),
             sequentialDownload = prefs.getBoolean(KEY_SEQUENTIAL, true),
+            downloadLimitKbps = prefs.getInt(KEY_DOWNLOAD_LIMIT, 0).coerceAtLeast(0),
+            uploadLimitKbps = prefs.getInt(KEY_UPLOAD_LIMIT, 0).coerceAtLeast(0),
             hideDead = prefs.getBoolean(KEY_HIDE_DEAD, false),
             trackers = prefs.getStringSet(KEY_TRACKERS, emptySet())
                 ?.filter { it.isNotBlank() }
@@ -106,6 +110,8 @@ class SettingsStore(context: Context) {
             .putInt(KEY_MAX_DOWNLOADS, settings.maxDownloads)
             .putBoolean(KEY_KEEP_SEEDING, settings.keepSeeding)
             .putBoolean(KEY_SEQUENTIAL, settings.sequentialDownload)
+            .putInt(KEY_DOWNLOAD_LIMIT, settings.downloadLimitKbps)
+            .putInt(KEY_UPLOAD_LIMIT, settings.uploadLimitKbps)
             .putBoolean(KEY_HIDE_DEAD, settings.hideDead)
             .putStringSet(KEY_TRACKERS, settings.trackers.toSet())
             .putString(KEY_PLAYER, settings.playerPreference.name)
@@ -122,6 +128,8 @@ class SettingsStore(context: Context) {
         const val KEY_MAX_DOWNLOADS = "max_downloads"
         const val KEY_KEEP_SEEDING = "keep_seeding"
         const val KEY_SEQUENTIAL = "sequential_download"
+        const val KEY_DOWNLOAD_LIMIT = "download_limit_kbps"
+        const val KEY_UPLOAD_LIMIT = "upload_limit_kbps"
         const val KEY_HIDE_DEAD = "hide_dead"
         const val KEY_TRACKERS = "extra_trackers"
         const val KEY_DISCLAIMER = "disclaimer_accepted"

@@ -11,6 +11,11 @@ import com.torapp.engine.TorrentEngine
 import com.torapp.core.net.RetryingHttpFetcher
 import com.torapp.core.search.SearchService
 import com.torapp.core.source.SourceRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -24,13 +29,23 @@ class AppContainer(context: Context) {
     val debrid = DebridRepository(fetcher, settings)
     val updateChecker = UpdateChecker(fetcher)
     val streamServer = com.torapp.stream.StreamServer(appContext, repository)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     fun start() {
         repository.start()
+        scope.launch {
+            settings.settings.collect { current ->
+                engine.setRateLimits(
+                    current.downloadLimitKbps * 1024,
+                    current.uploadLimitKbps * 1024,
+                )
+            }
+        }
     }
 
     fun shutdown() {
         streamServer.stop()
         repository.shutdown()
+        scope.cancel()
     }
 }

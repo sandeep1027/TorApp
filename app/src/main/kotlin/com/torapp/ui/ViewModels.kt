@@ -195,6 +195,9 @@ class SearchViewModel(
         )
     }
 
+    fun addForSelection(result: TorrentResult): Boolean =
+        repository.addForSelection(result.magnet)
+
     fun addMagnet(input: String): Boolean = repository.addMagnet(input)
 
     fun reportsHealth(id: SourceId): Boolean = registry.reportsHealth(id)
@@ -250,6 +253,10 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
     fun setMaxDownloads(value: Int) = store.update { it.copy(maxDownloads = value.coerceIn(0, 20)) }
     fun setKeepSeeding(value: Boolean) = store.update { it.copy(keepSeeding = value) }
     fun setSequential(value: Boolean) = store.update { it.copy(sequentialDownload = value) }
+    fun setDownloadLimitKbps(value: Int) =
+        store.update { it.copy(downloadLimitKbps = value.coerceIn(0, 1_000_000)) }
+    fun setUploadLimitKbps(value: Int) =
+        store.update { it.copy(uploadLimitKbps = value.coerceIn(0, 1_000_000)) }
     fun setHideDead(value: Boolean) = store.update { it.copy(hideDead = value) }
     fun setPlayerPreference(preference: PlayerPreference) =
         store.update { it.copy(playerPreference = preference) }

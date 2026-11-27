@@ -9,7 +9,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable
-enum class DownloadStatus { DOWNLOADING, QUEUED, PAUSED, FAILED }
+enum class DownloadStatus { DOWNLOADING, QUEUED, PAUSED, FAILED, SELECTING }
 
 @Serializable
 enum class DownloadKind { TORRENT, DEBRID }

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -121,6 +122,7 @@ fun SearchScreen(
     onDebridDownload: (DebridResolution, String) -> Unit,
     onOpenSettings: () -> Unit,
     onImportTorrent: (Uri) -> Unit,
+    onChooseFiles: (TorrentResult) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val results = remember(state) { viewModel.visibleResults(state) }
@@ -351,6 +353,10 @@ fun SearchScreen(
                     selected = null
                     onNotice("Added: ${truncate(cleanText(result.name), 40)}")
                 },
+                onChooseFiles = {
+                    onChooseFiles(result)
+                    selected = null
+                },
                 onCopy = {
                     copyText(context, result.magnet)
                     onNotice("Magnet copied")
@@ -546,6 +552,7 @@ private fun ResultDetail(
     result: TorrentResult,
     nowSeconds: Long,
     onDownload: () -> Unit,
+    onChooseFiles: () -> Unit,
     onCopy: () -> Unit,
     onDebrid: () -> Unit,
     debridEnabled: Boolean,
@@ -621,6 +628,14 @@ private fun ResultDetail(
                 Spacer(Modifier.size(8.dp))
                 Text("Copy")
             }
+        }
+        OutlinedButton(
+            onClick = onChooseFiles,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.size(8.dp))
+            Text("Choose files before download")
         }
         if (debridEnabled) {
             OutlinedButton(
