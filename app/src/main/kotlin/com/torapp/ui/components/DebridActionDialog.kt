@@ -28,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +73,7 @@ fun DebridActionDialog(
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var autoStarted by remember { mutableStateOf(false) }
 
     fun loadFiles(target: DebridProvider, targetMode: DebridMode) {
         if (busy) return
@@ -135,6 +137,13 @@ fun DebridActionDialog(
                 error = e.message ?: "Debrid resolution failed"
                 busy = false
             }
+        }
+    }
+
+    LaunchedEffect(providers, preferred) {
+        if (!autoStarted && providers.isNotEmpty()) {
+            autoStarted = true
+            loadFiles(preferred ?: providers.first(), DebridMode.DOWNLOAD)
         }
     }
 
