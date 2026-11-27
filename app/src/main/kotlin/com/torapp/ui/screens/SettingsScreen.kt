@@ -217,6 +217,12 @@ fun SettingsScreen(
                     onChange = viewModel::setDebridEnabled,
                 )
                 if (settings.debridEnabled) {
+                    SettingSwitch(
+                        title = "Cached-only",
+                        subtitle = "Reject torrents that the provider has not already cached.",
+                        checked = settings.debridCachedOnly,
+                        onChange = viewModel::setDebridCachedOnly,
+                    )
                     OutlinedTextField(
                         value = torboxToken,
                         onValueChange = { torboxToken = it },
@@ -507,6 +513,10 @@ private fun DebridAccountRow(
                                     append(if (account.premium) " · Premium" else " · Free")
                                     account.expiresAt?.takeIf { it.isNotBlank() }?.let {
                                         append(" · until ")
+                                        append(it)
+                                    }
+                                    account.detail?.takeIf { it.isNotBlank() }?.let {
+                                        append(" · ")
                                         append(it)
                                     }
                                 }

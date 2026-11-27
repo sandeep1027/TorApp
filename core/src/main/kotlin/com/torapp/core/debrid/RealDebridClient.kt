@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -31,48 +32,36 @@ class RealDebridClient(
             label = data.string("username") ?: data.string("email") ?: "Real-Debrid account",
             premium = data.int("premium") == 1,
             expiresAt = data.string("expiration"),
+            detail = data.int("points")?.let { "Points: $it" },
         )
     }
 
-    override suspend fun resolveMagnet(
+    override suspend fun resolveTorrent(
         magnet: String,
+        cachedOnly: Boolean,
         onProgress: (String) -> Unit,
         pollMillis: Long,
         timeoutMillis: Long,
-    ): DebridResolution {
+    ): DebridTorrent {
+        if (cachedOnly && !isCached(magnet)) {
+            throw DebridException(provider, "This torrent is not cached on Real-Debrid.")
+        }
         onProgress("Real-Debrid: adding magnet")
         val id = addMagnet(magnet)
-        var selected: DebridFile? = null
-        var selectionSent = false
         var lastStatus = "queued"
-
         val result = withTimeoutOrNull(timeoutMillis) {
             while (true) {
                 val info = torrent(id)
                 lastStatus = info.status
                 onProgress("Real-Debrid: ${info.status} (${(info.progress * 100).toInt()}%)")
                 when (info.status.lowercase()) {
-                    "waiting_files_selection" -> {
-                        val file = chooseDebridFile(info.files)
-                            ?: throw DebridException(provider, "Real-Debrid returned no files for this torrent.")
-                        selected = file
-                        if (!selectionSent) {
-                            onProgress("Real-Debrid: selecting ${file.name}")
-                            selectFiles(id, listOf(file.id))
-                            selectionSent = true
-                        }
-                    }
-                    "downloaded" -> {
-                        val file = selected ?: chooseDebridFile(info.files)
-                            ?: throw DebridException(provider, "Real-Debrid returned no downloadable file.")
-                        val link = info.links.firstOrNull()
-                            ?: throw DebridException(provider, "Real-Debrid returned no hoster link.")
-                        onProgress("Real-Debrid: unrestricting ${file.name}")
-                        return@withTimeoutOrNull unrestrict(id, info.name, file, link)
-                    }
-                    "magnet_error", "error", "virus", "dead" -> {
-                        throw DebridException(provider, "Real-Debrid could not process this torrent ($lastStatus).")
-                    }
+                    "waiting_files_selection", "downloaded" ->
+                        return@withTimeoutOrNull info.copy(ready = true)
+                    "magnet_error", "error", "virus", "dead" ->
+                        throw DebridException(
+                            provider,
+                            "Real-Debrid could not process this torrent ($lastStatus).",
+                        )
                     else -> Unit
                 }
                 delay(pollMillis)
@@ -83,6 +72,67 @@ class RealDebridClient(
             provider,
             "Real-Debrid timed out after ${timeoutMillis / 1000}s while the torrent was $lastStatus.",
         )
+    }
+
+    override suspend fun resolveFile(
+        torrent: DebridTorrent,
+        file: DebridFile,
+    ): DebridResolution {
+        selectFiles(torrent.id, listOf(file.id))
+        val ready = awaitDownloaded(torrent.id)
+        val link = ready.links.firstOrNull()
+            ?: throw DebridException(provider, "Real-Debrid returned no hoster link.")
+        return unrestrict(torrent.id, torrent.name, file, link)
+    }
+
+    override suspend fun resolveFiles(
+        torrent: DebridTorrent,
+        files: List<DebridFile>,
+    ): List<DebridResolution> {
+        if (files.isEmpty()) return emptyList()
+        selectFiles(torrent.id, files.map { it.id })
+        val ready = awaitDownloaded(torrent.id)
+        if (ready.links.size < files.size) {
+            throw DebridException(provider, "Real-Debrid returned fewer links than selected files.")
+        }
+        return files.mapIndexed { index, file ->
+            unrestrict(torrent.id, torrent.name, file, ready.links[index])
+        }
+    }
+
+    private suspend fun awaitDownloaded(torrentId: String): DebridTorrent {
+        val result = withTimeoutOrNull(120_000L) {
+            while (true) {
+                val info = torrent(torrentId)
+                when (info.status.lowercase()) {
+                    "downloaded" -> return@withTimeoutOrNull info.copy(ready = true)
+                    "magnet_error", "error", "virus", "dead" ->
+                        throw DebridException(provider, "Real-Debrid could not download this selection.")
+                    else -> Unit
+                }
+                delay(2_000L)
+            }
+            @Suppress("UNREACHABLE_CODE") null
+        }
+        return result ?: throw DebridException(provider, "Real-Debrid timed out making the selection ready.")
+    }
+
+    private suspend fun isCached(magnet: String): Boolean {
+        val hash = Regex("urn:btih:([a-fA-F0-9]{40})", RegexOption.IGNORE_CASE)
+            .find(magnet)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?: return false
+        val response = fetcher.get("$BASE/torrents/instantAvailability/$hash", headers)
+        if (!response.ok) return false
+        val root = runCatching { parseJsonObject(response.body) }.getOrNull() ?: return false
+        val entry = root.entries
+            .firstOrNull { it.key.equals(hash, ignoreCase = true) }
+            ?.value
+            ?.asObjectOrNull()
+            ?: return false
+        val rd = runCatching { entry["rd"]?.jsonArray }.getOrNull() ?: return false
+        return rd.isNotEmpty()
     }
 
     private suspend fun addMagnet(magnet: String): String {

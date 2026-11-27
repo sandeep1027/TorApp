@@ -25,6 +25,8 @@ data class DebridAccount(
     val label: String,
     val premium: Boolean,
     val expiresAt: String? = null,
+    /** Optional plan/usage detail surfaced in Settings. */
+    val detail: String? = null,
 )
 
 data class DebridFile(
@@ -66,15 +68,48 @@ interface DebridClient {
     suspend fun account(): DebridAccount
 
     /**
-     * Add [magnet], wait for the provider to make it available, choose the
-     * largest video, and return a direct HTTP URL for that file.
+     * Add [magnet] and wait until the provider has file metadata. It returns
+     * the file list without selecting or unrestricting a file. Set
+     * [cachedOnly] to reject torrents that are not already cached.
+     */
+    suspend fun resolveTorrent(
+        magnet: String,
+        cachedOnly: Boolean = false,
+        onProgress: (String) -> Unit = {},
+        pollMillis: Long = 2_000,
+        timeoutMillis: Long = 120_000,
+    ): DebridTorrent
+
+    /** Select and unrestrict one file from [torrent]. */
+    suspend fun resolveFile(torrent: DebridTorrent, file: DebridFile): DebridResolution
+
+    /** Select and unrestrict several files in one provider operation when possible. */
+    suspend fun resolveFiles(
+        torrent: DebridTorrent,
+        files: List<DebridFile>,
+    ): List<DebridResolution> = files.map { resolveFile(torrent, it) }
+
+    /**
+     * Convenience for the legacy one-file flow: choose the largest video,
+     * then resolve it.
      */
     suspend fun resolveMagnet(
         magnet: String,
         onProgress: (String) -> Unit = {},
         pollMillis: Long = 2_000,
         timeoutMillis: Long = 120_000,
-    ): DebridResolution
+    ): DebridResolution {
+        val torrent = resolveTorrent(
+            magnet = magnet,
+            cachedOnly = false,
+            onProgress = onProgress,
+            pollMillis = pollMillis,
+            timeoutMillis = timeoutMillis,
+        )
+        val file = chooseDebridFile(torrent.files)
+            ?: throw DebridException(provider, "$provider returned no files for this torrent.")
+        return resolveFile(torrent, file)
+    }
 }
 
 fun createDebridClient(

@@ -55,6 +55,7 @@ class DownloadRepository(
     private val context: Context,
     private val settings: SettingsStore,
     private val engine: TorrentEngine,
+    private val debrid: DebridRepository? = null,
     private val stateStore: StateStore = StateStore(context.filesDir),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -251,6 +252,10 @@ class DownloadRepository(
             kind = DownloadKind.DEBRID,
             directUrl = resolution.directUrl,
             provider = provider.label(),
+            debridProviderKey = provider.name,
+            debridTorrentId = resolution.torrentId,
+            debridFileId = resolution.file.id,
+            debridFileName = resolution.file.name,
         )
         _downloads.update { it + record }
         startDirect(record, target)
@@ -371,6 +376,52 @@ class DownloadRepository(
         val record = _downloads.value.firstOrNull { it.id == id } ?: return
         if (record.status != DownloadStatus.FAILED) return
         if (record.kind == DownloadKind.DEBRID) {
+            val resolver = debrid
+            val provider = resolver?.providerByName(record.debridProviderKey ?: record.provider)
+            if (resolver != null && provider != null && record.magnet.isNotBlank()) {
+                updateRecord(id) {
+                    it.copy(status = DownloadStatus.DOWNLOADING, error = null, speed = 0, etaSeconds = null)
+                }
+                _notices.tryEmit("Refreshing debrid link…")
+                ensureService()
+                scope.launch(Dispatchers.IO) {
+                    val resolution = runCatching {
+                        resolver.resolveMatching(
+                            provider = provider,
+                            magnet = record.magnet,
+                            fileId = record.debridFileId,
+                            fileName = record.debridFileName ?: record.name,
+                        )
+                    }.getOrNull()
+                    if (resolution == null) {
+                        updateRecord(id) {
+                            it.copy(
+                                status = DownloadStatus.FAILED,
+                                error = "Could not refresh the debrid link.",
+                                speed = 0,
+                            )
+                        }
+                        ensureService()
+                        return@launch
+                    }
+                    val target = targetFor(record)
+                    val updated = updateRecord(id) {
+                        it.copy(
+                            directUrl = resolution.directUrl,
+                            totalBytes = resolution.file.bytes,
+                            filePaths = listOf(target.name),
+                            status = DownloadStatus.DOWNLOADING,
+                            error = null,
+                            debridTorrentId = resolution.torrentId,
+                            debridFileId = resolution.file.id,
+                            debridFileName = resolution.file.name,
+                        )
+                    }
+                    if (updated != null) startDirect(updated, target)
+                    ensureService()
+                }
+                return
+            }
             val updated = updateRecord(id) {
                 it.copy(status = DownloadStatus.DOWNLOADING, error = null, speed = 0, etaSeconds = null)
             }

@@ -23,6 +23,7 @@ data class AppSettings(
     val trackers: List<String> = emptyList(),
     val playerPreference: PlayerPreference = PlayerPreference.BUILT_IN,
     val debridEnabled: Boolean = false,
+    val debridCachedOnly: Boolean = false,
     val torboxToken: String = "",
     val realDebridToken: String = "",
     /** Persisted SAF tree URI for exporting completed files. */
@@ -97,6 +98,7 @@ class SettingsStore(context: Context) {
                 )
             }.getOrDefault(PlayerPreference.BUILT_IN),
             debridEnabled = prefs.getBoolean(KEY_DEBRID_ENABLED, false),
+            debridCachedOnly = prefs.getBoolean(KEY_DEBRID_CACHED_ONLY, false),
             torboxToken = prefs.getString(KEY_TORBOX_TOKEN, "").orEmpty(),
             realDebridToken = prefs.getString(KEY_REAL_DEBRID_TOKEN, "").orEmpty(),
             exportTreeUri = prefs.getString(KEY_EXPORT_TREE, "").orEmpty(),
@@ -116,6 +118,7 @@ class SettingsStore(context: Context) {
             .putStringSet(KEY_TRACKERS, settings.trackers.toSet())
             .putString(KEY_PLAYER, settings.playerPreference.name)
             .putBoolean(KEY_DEBRID_ENABLED, settings.debridEnabled)
+            .putBoolean(KEY_DEBRID_CACHED_ONLY, settings.debridCachedOnly)
             .putString(KEY_TORBOX_TOKEN, settings.torboxToken)
             .putString(KEY_REAL_DEBRID_TOKEN, settings.realDebridToken)
             .putString(KEY_EXPORT_TREE, settings.exportTreeUri)
@@ -136,6 +139,7 @@ class SettingsStore(context: Context) {
         const val KEY_DISMISSED_UPDATE = "dismissed_update"
         const val KEY_PLAYER = "player_preference"
         const val KEY_DEBRID_ENABLED = "debrid_enabled"
+        const val KEY_DEBRID_CACHED_ONLY = "debrid_cached_only"
         const val KEY_TORBOX_TOKEN = "torbox_token"
         const val KEY_REAL_DEBRID_TOKEN = "real_debrid_token"
         const val KEY_EXPORT_TREE = "export_tree"

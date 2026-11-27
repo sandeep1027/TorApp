@@ -261,12 +261,14 @@ fun TorAppRoot() {
                         onDebridStream = { resolution ->
                             playDebridUrl(resolution.directUrl, resolution.file.name)
                         },
-                        onDebridDownload = { resolution, magnet ->
-                            container.repository.addDebridDownload(
-                                provider = resolution.provider,
-                                magnet = magnet,
-                                resolution = resolution,
-                            )
+                        onDebridDownload = { resolutions, magnet ->
+                            resolutions.forEach { resolution ->
+                                container.repository.addDebridDownload(
+                                    provider = resolution.provider,
+                                    magnet = magnet,
+                                    resolution = resolution,
+                                )
+                            }
                             navController.navigate("downloads")
                         },
                         onOpenSettings = { navController.navigate("settings") },

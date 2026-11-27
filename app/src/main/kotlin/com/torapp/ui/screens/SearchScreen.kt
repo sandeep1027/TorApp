@@ -119,7 +119,7 @@ fun SearchScreen(
     onNotice: (String) -> Unit,
     onOpenDownloads: () -> Unit,
     onDebridStream: (DebridResolution) -> Unit,
-    onDebridDownload: (DebridResolution, String) -> Unit,
+    onDebridDownload: (List<DebridResolution>, String) -> Unit,
     onOpenSettings: () -> Unit,
     onImportTorrent: (Uri) -> Unit,
     onChooseFiles: (TorrentResult) -> Unit,
@@ -378,11 +378,11 @@ fun SearchScreen(
                 selected = null
                 onDebridStream(resolution)
             },
-            onDownload = { resolution ->
+            onDownload = { resolutions ->
                 val magnet = result.magnet
                 debridResult = null
                 selected = null
-                onDebridDownload(resolution, magnet)
+                onDebridDownload(resolutions, magnet)
             },
             onOpenSettings = {
                 debridResult = null

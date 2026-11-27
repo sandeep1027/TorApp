@@ -36,29 +36,26 @@ class TorBoxClient(
             label = data.string("email") ?: data.string("base_email") ?: "TorBox account",
             premium = data.bool("is_subscribed") ?: true,
             expiresAt = data.string("premium_expires_at"),
+            detail = data.string("plan")?.let { "Plan: $it" },
         )
     }
 
-    override suspend fun resolveMagnet(
+    override suspend fun resolveTorrent(
         magnet: String,
+        cachedOnly: Boolean,
         onProgress: (String) -> Unit,
         pollMillis: Long,
         timeoutMillis: Long,
-    ): DebridResolution {
+    ): DebridTorrent {
         onProgress("TorBox: adding magnet")
-        val added = createTorrent(magnet)
+        val added = createTorrent(magnet, cachedOnly)
         var lastStatus = "queued"
         val result = withTimeoutOrNull(timeoutMillis) {
             while (true) {
                 val torrent = torrent(added.id)
                 lastStatus = torrent.status
                 onProgress("TorBox: ${torrent.status} (${(torrent.progress * 100).toInt()}%)")
-                if (torrent.ready) {
-                    val file = chooseDebridFile(torrent.files)
-                        ?: throw DebridException(provider, "TorBox returned no files for this torrent.")
-                    onProgress("TorBox: creating a link for ${file.name}")
-                    return@withTimeoutOrNull resolution(added.id, torrent.name, file)
-                }
+                if (torrent.ready) return@withTimeoutOrNull torrent
                 delay(pollMillis)
             }
             @Suppress("UNREACHABLE_CODE") null
@@ -69,14 +66,24 @@ class TorBoxClient(
         )
     }
 
-    private suspend fun createTorrent(magnet: String): AddedTorrent {
+    override suspend fun resolveFile(
+        torrent: DebridTorrent,
+        file: DebridFile,
+    ): DebridResolution = resolution(torrent.id, torrent.name, file)
+
+    override suspend fun resolveFiles(
+        torrent: DebridTorrent,
+        files: List<DebridFile>,
+    ): List<DebridResolution> = files.map { resolution(torrent.id, torrent.name, it) }
+
+    private suspend fun createTorrent(magnet: String, cachedOnly: Boolean): AddedTorrent {
         val boundary = "----TorApp${System.nanoTime()}"
         val fields = listOf(
             "magnet" to magnet,
             "seed" to "3",
             "allow_zip" to "false",
             "as_queued" to "false",
-            "add_only_if_cached" to "false",
+            "add_only_if_cached" to cachedOnly.toString(),
         )
         val body = buildString {
             for ((name, value) in fields) {

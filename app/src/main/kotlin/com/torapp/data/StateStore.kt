@@ -42,6 +42,11 @@ data class DownloadRecord(
     val directUrl: String = "",
     /** Human-readable provider label (TorBox / Real-Debrid). */
     val provider: String? = null,
+    /** Debrid retry identity; null for torrents and legacy records. */
+    val debridProviderKey: String? = null,
+    val debridTorrentId: String? = null,
+    val debridFileId: String? = null,
+    val debridFileName: String? = null,
 )
 
 @Serializable
