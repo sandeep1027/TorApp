@@ -33,6 +33,7 @@ class AppContainer(context: Context) {
     val debrid = DebridRepository(fetcher, settings)
     val repository = DownloadRepository(appContext, settings, engine, debrid)
     val watchManager = WatchManager(
+        appContext,
         WatchStore(appContext),
         searchService,
         fetcher,
@@ -47,6 +48,7 @@ class AppContainer(context: Context) {
     fun start() {
         repository.start()
         watchManager.start()
+        com.torapp.service.BackgroundWork.start(appContext)
         scope.launch {
             val days = settings.current.cleanupAfterDays
             if (days > 0) repository.cleanupOldHistory(days)

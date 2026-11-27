@@ -17,7 +17,9 @@ import com.torapp.engine.TorrentEvent
 import com.torapp.engine.TorrentFileEntry
 import com.torapp.engine.TorrentTracker
 import com.torapp.engine.TrackerState
+import com.torapp.service.BackgroundWork
 import com.torapp.service.DownloadService
+import com.torapp.service.NotificationHelper
 import com.torapp.core.debrid.DebridProvider
 import com.torapp.core.debrid.DebridResolution
 import com.torapp.core.magnet.parseInput
@@ -147,6 +149,11 @@ class DownloadRepository(
                 speed = 0,
             )
         }
+        if (atMillis != null && atMillis > System.currentTimeMillis()) {
+            BackgroundWork.schedule(context, id, atMillis)
+        } else {
+            BackgroundWork.cancel(context, id)
+        }
         ensureScheduler()
         ensureService()
         schedulePersist()
@@ -181,6 +188,41 @@ class DownloadRepository(
         ensureService()
         schedulePersist()
         _notices.tryEmit("Stopped seeding: ${record.name}")
+    }
+
+    fun pauseAll() {
+        _downloads.value
+            .filter { it.status == DownloadStatus.DOWNLOADING }
+            .forEach { pause(it.id) }
+    }
+
+    fun resumeAll() {
+        _downloads.value
+            .filter { it.status == DownloadStatus.PAUSED }
+            .forEach { resume(it.id) }
+    }
+
+    /** Background maintenance: restore state, apply retention, start due schedules. */
+    suspend fun runBackgroundMaintenance() {
+        restore()
+        val days = settings.current.cleanupAfterDays
+        if (days > 0) cleanupOldHistory(days)
+        promote()
+        if (_downloads.value.any { it.status == DownloadStatus.DOWNLOADING }) {
+            DownloadService.startForeground(context)
+        }
+    }
+
+    /** WorkManager entry point for a scheduled download whose time has arrived. */
+    suspend fun activateScheduled(id: String) {
+        restore()
+        updateRecord(id) {
+            it.copy(status = DownloadStatus.QUEUED, scheduledAt = null)
+        }
+        promote()
+        if (_downloads.value.any { it.status == DownloadStatus.DOWNLOADING }) {
+            DownloadService.startForeground(context)
+        }
     }
 
     private fun enforcePolicy() {
@@ -237,7 +279,7 @@ class DownloadRepository(
         promote()
     }
 
-    private suspend fun restore() {
+    suspend fun restore() {
         val storedHistory = stateStore.loadHistory()
         _history.update { current ->
             (current + storedHistory).distinctBy { it.id }.take(HISTORY_MAX)
@@ -1208,6 +1250,7 @@ class DownloadRepository(
         scope.launch { stateStore.saveHistory(_history.value) }
         schedulePersist()
         _notices.tryEmit("Downloaded: ${record.name}")
+        NotificationHelper.notifyComplete(context, record.name, record.id)
         promote()
         ensureService()
     }
@@ -1384,6 +1427,7 @@ class DownloadRepository(
                 scope.launch { stateStore.saveHistory(_history.value) }
                 schedulePersist()
                 _notices.tryEmit("Downloaded: ${record.name}")
+                NotificationHelper.notifyComplete(context, record.name, record.id)
                 promote()
                 if (activeCount() == 0 && _downloads.value.none { it.status == DownloadStatus.QUEUED }) {
                     ticker?.cancel()

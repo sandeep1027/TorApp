@@ -32,8 +32,8 @@ android {
         applicationId = "com.torapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.10.0"
+        versionCode = 13
+        versionName = "0.11.0"
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
 
         vectorDrawables {
@@ -113,6 +113,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 
     implementation(libs.libtorrent4j)
     implementation(libs.libtorrent4j.android.arm64)

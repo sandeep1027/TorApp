@@ -91,6 +91,16 @@ class DownloadService : Service() {
             .setContentTitle("TorApp")
             .setContentText(text)
             .setContentIntent(open)
+            .addAction(
+                android.R.drawable.ic_media_pause,
+                "Pause all",
+                NotificationHelper.action(this, DownloadActionReceiver.ACTION_PAUSE_ALL),
+            )
+            .addAction(
+                android.R.drawable.ic_media_play,
+                "Resume all",
+                NotificationHelper.action(this, DownloadActionReceiver.ACTION_RESUME_ALL),
+            )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -138,6 +148,15 @@ class DownloadService : Service() {
             // startForeground before doing anything else.
             runCatching {
                 context.startService(Intent(context, DownloadService::class.java))
+            }
+        }
+
+        fun startForeground(context: Context) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, DownloadService::class.java),
+                )
             }
         }
     }

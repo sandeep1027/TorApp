@@ -4,6 +4,7 @@ import android.content.Context
 import com.torapp.core.model.SearchCategory
 import com.torapp.core.net.HttpFetcher
 import com.torapp.core.search.SearchService
+import com.torapp.service.NotificationHelper
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -89,6 +90,7 @@ class WatchStore(context: Context) {
 }
 
 class WatchManager(
+    private val context: Context,
     private val store: WatchStore,
     private val search: SearchService,
     private val fetcher: HttpFetcher,
@@ -181,6 +183,9 @@ class WatchManager(
         )
         _rules.update { list -> list.map { if (it.id == rule.id) updated else it } }
         persist()
+        if (added > 0) {
+            NotificationHelper.notifyWatch(context, rule.name, added)
+        }
         return added
     }
 

@@ -42,7 +42,9 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - **Global and per-torrent speed limits**: download/upload KB/s in Settings, plus torrent-details limits; seed ratio and seed-time limits; Wi-Fi-only and charging-only pause rules
 - **Queue controls**: reorder queued downloads, schedule a start at 15 min/1 h/3 h/1 day, and start scheduled items immediately
 - **Seed manager**: completed torrents remain visible as SEEDING with a Stop seeding action
-- **Watchlist / RSS**: query rules and magnet RSS feeds are checked while TorApp runs; new matches queue automatically
+- **Watchlist / RSS**: query rules and magnet RSS feeds are checked while TorApp runs and by WorkManager while it is closed; new matches queue automatically
+- **Background automation**: WorkManager watchlist checks, maintenance/retention, and scheduled-download activation
+- **Notifications**: completion and watchlist-match alerts, with Pause all / Resume all actions on the download notification
 - **Storage & cleanup**: usage/free-space display, optional auto-delete after watching, and retention cleanup for finished items
 - **Backup & restore**: JSON export/import of queue, history, settings and debrid tokens through SAF
 - **Debrid account status**: check provider premium/expiry from Settings after saving a token
