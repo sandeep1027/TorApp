@@ -19,7 +19,7 @@ data class AppSettings(
     val sequentialDownload: Boolean = true,
     val hideDead: Boolean = false,
     val trackers: List<String> = emptyList(),
-    val playerPreference: PlayerPreference = PlayerPreference.JUST_PLAYER,
+    val playerPreference: PlayerPreference = PlayerPreference.BUILT_IN,
     val debridEnabled: Boolean = false,
     val torboxToken: String = "",
     val realDebridToken: String = "",
@@ -76,10 +76,10 @@ class SettingsStore(context: Context) {
                 .orEmpty(),
             playerPreference = runCatching {
                 PlayerPreference.valueOf(
-                    prefs.getString(KEY_PLAYER, PlayerPreference.JUST_PLAYER.name)
-                        ?: PlayerPreference.JUST_PLAYER.name,
+                    prefs.getString(KEY_PLAYER, PlayerPreference.BUILT_IN.name)
+                        ?: PlayerPreference.BUILT_IN.name,
                 )
-            }.getOrDefault(PlayerPreference.JUST_PLAYER),
+            }.getOrDefault(PlayerPreference.BUILT_IN),
             debridEnabled = prefs.getBoolean(KEY_DEBRID_ENABLED, false),
             torboxToken = prefs.getString(KEY_TORBOX_TOKEN, "").orEmpty(),
             realDebridToken = prefs.getString(KEY_REAL_DEBRID_TOKEN, "").orEmpty(),

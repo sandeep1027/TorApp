@@ -34,7 +34,8 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - Foreground service with a live progress notification
 - Persistent queue and history; interrupted downloads resume on next launch
 - Library with media detection, built-in ExoPlayer playback, multi-file playlists, PiP
-- **Just Player handoff** (`com.brouken.player`) with an automatic built-in Media3 fallback
+- **Just Player handoff** (`com.brouken.player`) remains available for completed files, with an automatic built-in Media3 fallback
+- **Built-in Media3 player is the default**: custom controls, seek/brightness/volume gestures, subtitle sidecars and track picker, playback speed, resize modes and PiP
 - **Local HTTP stream server** on `127.0.0.1` with Range support, a per-run path token, and a foreground Streaming service
 - **Progressive playback**: verified in the built-in Media3 player while a torrent is still downloading; active streams stay in TorApp, completed files can use Just Player
 - **Torrent details**: Status, Files, Trackers and Peers tabs with a one-second live refresh
@@ -302,6 +303,7 @@ The `:core` module is written to become Kotlin Multiplatform `commonMain`:
 - No analytics, accounts, or central server. Sources see the requests the app makes; peers see the swarm traffic.
 - The stream server binds `127.0.0.1` only, uses a random port and a per-run path token, and is not exposed to the LAN.
 - [Just Player](https://github.com/moneytoo/Player) is a separate app by moneytoo, released under the Unlicense. TorApp does not bundle or modify it; if it is not installed, the built-in Media3 player is used.
+- The built-in player is an original MIT Media3 implementation inspired by CloudStream's UX. No CloudStream GPL source is copied into TorApp.
 - The build is intended for personal sideloading/F-Droid, not Google Play.
 
 This project is a replica inspired by [torlink](https://github.com/baairon/torlink), which is MIT licensed. The Android implementation is original Kotlin/Compose code.
