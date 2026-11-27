@@ -450,6 +450,7 @@ fun TorAppRoot() {
                         directUrl = url,
                         directTitle = title.ifBlank { "Debrid stream" },
                         onBack = { navController.popBackStack() },
+                        onOpenSettings = { navController.navigate("settings") },
                     )
                 }
                 composable(
@@ -459,6 +460,7 @@ fun TorAppRoot() {
                     PlayerScreen(
                         id = entry.arguments?.getString("id").orEmpty(),
                         onBack = { navController.popBackStack() },
+                        onOpenSettings = { navController.navigate("settings") },
                     )
                 }
                 composable(
@@ -469,6 +471,7 @@ fun TorAppRoot() {
                         id = entry.arguments?.getString("id").orEmpty(),
                         stream = true,
                         onBack = { navController.popBackStack() },
+                        onOpenSettings = { navController.navigate("settings") },
                     )
                 }
             }

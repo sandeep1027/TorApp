@@ -5,6 +5,7 @@ import com.torapp.data.DebridRepository
 import com.torapp.data.DownloadRepository
 import com.torapp.data.OkHttpHttpFetcher
 import com.torapp.data.SettingsStore
+import com.torapp.data.SubtitleRepository
 import com.torapp.data.BackupManager
 import com.torapp.data.WatchManager
 import com.torapp.data.WatchStore
@@ -41,6 +42,7 @@ class AppContainer(context: Context) {
         scope,
     )
     val backupManager = BackupManager(appContext, settings, repository)
+    val subtitleRepository = SubtitleRepository(appContext, fetcher, settings)
     val updateChecker = UpdateChecker(fetcher)
     val installer = UpdateInstaller(appContext)
     val streamServer = com.torapp.stream.StreamServer(appContext, repository)

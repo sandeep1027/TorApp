@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,6 +57,8 @@ import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -68,6 +71,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -108,6 +112,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -123,7 +130,10 @@ import androidx.media3.ui.PlayerView
 import com.torapp.R
 import com.torapp.TorApp
 import com.torapp.data.resolveMediaFiles
+import com.torapp.data.SubtitleResult
 import com.torapp.player.OffsetRenderersFactory
+import com.torapp.player.PlaybackBridge
+import com.torapp.player.PlaybackService
 import com.torapp.player.SubtitleOffsetState
 import com.torapp.stream.StreamService
 import com.torapp.ui.components.EmptyState
@@ -143,6 +153,7 @@ fun PlayerScreen(
     directUrl: String? = null,
     directTitle: String? = null,
     onBack: () -> Unit,
+    onOpenSettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val container = remember { (context.applicationContext as TorApp).container }
@@ -171,6 +182,7 @@ fun PlayerScreen(
         }
     }
     val activity = remember(context) { context.findActivity() }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val audioManager = remember(context) { context.getSystemService(AudioManager::class.java) }
 
     var showPlaylist by remember { mutableStateOf(false) }
@@ -213,6 +225,13 @@ fun PlayerScreen(
     var subtitleOffsetMs by remember {
         mutableIntStateOf(playerPrefs.getInt("subtitle_offset_ms", 0))
     }
+    var showSubtitleSearch by remember { mutableStateOf(false) }
+    var showSubtitleKeyPrompt by remember { mutableStateOf(false) }
+    var subtitleQuery by remember { mutableStateOf(recordTitle) }
+    var subtitleLanguage by remember { mutableStateOf("en") }
+    var subtitleResults by remember { mutableStateOf<List<SubtitleResult>>(emptyList()) }
+    var subtitleSearching by remember { mutableStateOf(false) }
+    var subtitleSearchError by remember { mutableStateOf<String?>(null) }
     val subtitleOffsetState = remember {
         SubtitleOffsetState().apply { setMillis(subtitleOffsetMs) }
     }
@@ -343,8 +362,7 @@ fun PlayerScreen(
         }
     }
 
-    fun attachSubtitle(uri: Uri) {
-        runCatching {
+    fun attachSubtitle(uri: Uri) {        runCatching {
             context.contentResolver.takePersistableUriPermission(
                 uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION,
@@ -366,6 +384,58 @@ fun PlayerScreen(
         player.seekTo(index, position)
         player.play()
         controlsVisible = true
+    }
+
+    fun openOnlineSubtitles() {
+        if (appSettings.subtitleApiKey.isBlank()) {
+            showSubtitleKeyPrompt = true
+            return
+        }
+        subtitleQuery = recordTitle
+        subtitleResults = emptyList()
+        subtitleSearchError = null
+        showSubtitleSearch = true
+    }
+
+    fun runSubtitleSearch() {
+        val query = subtitleQuery.trim()
+        if (query.isBlank()) return
+        playerScope.launch {
+            subtitleSearching = true
+            subtitleSearchError = null
+            runCatching {
+                container.subtitleRepository.search(
+                    query,
+                    subtitleLanguage.trim().ifBlank { "en" },
+                )
+            }.onSuccess {
+                subtitleResults = it
+            }.onFailure {
+                subtitleSearchError = it.message ?: "Subtitle search failed"
+            }
+            subtitleSearching = false
+        }
+    }
+
+    fun downloadSubtitle(result: SubtitleResult) {
+        playerScope.launch {
+            subtitleSearching = true
+            subtitleSearchError = null
+            runCatching { container.subtitleRepository.download(result) }
+                .onSuccess { file ->
+                    if (file != null) {
+                        attachSubtitle(Uri.fromFile(file))
+                        showSubtitleSearch = false
+                        showTracks = false
+                    } else {
+                        subtitleSearchError = "Could not download subtitle"
+                    }
+                }
+                .onFailure {
+                    subtitleSearchError = it.message ?: "Subtitle download failed"
+                }
+            subtitleSearching = false
+        }
     }
 
     val subtitlePicker = rememberLauncherForActivityResult(
@@ -432,11 +502,30 @@ fun PlayerScreen(
         player.addListener(listener)
         player.setHandleAudioBecomingNoisy(true)
         player.repeatMode = Player.REPEAT_MODE_OFF
+        PlaybackBridge.attach(player) { player.pause() }
         onDispose {
             savePosition()
             countdownJob?.cancel()
+            PlaybackBridge.detach(player)
             player.removeListener(listener)
             player.release()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, player) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    if (player.isPlaying) PlaybackService.start(context)
+                }
+                Lifecycle.Event.ON_START -> PlaybackService.stop(context)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            PlaybackService.stop(context)
         }
     }
 
@@ -1095,6 +1184,7 @@ fun PlayerScreen(
                     ),
                 )
             },
+            onSearchOnline = ::openOnlineSubtitles,
             subtitleScale = subtitleScale,
             onSubtitleScale = { value ->
                 subtitleScale = value
@@ -1124,6 +1214,112 @@ fun PlayerScreen(
             },
         )
     }
+
+    if (showSubtitleKeyPrompt) {
+        AlertDialog(
+            onDismissRequest = { showSubtitleKeyPrompt = false },
+            title = { Text("OpenSubtitles API key required") },
+            text = {
+                Text(
+                    "Add a free OpenSubtitles API key in Settings → Subtitles before searching online. " +
+                        "Each person supplies their own key.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSubtitleKeyPrompt = false
+                    onOpenSettings()
+                }) { Text("Open Settings") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSubtitleKeyPrompt = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showSubtitleSearch) {
+        ModalBottomSheet(
+            onDismissRequest = { showSubtitleSearch = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    Text("Online subtitles", style = MaterialTheme.typography.titleLarge)
+                }
+                item {
+                    OutlinedTextField(
+                        value = subtitleQuery,
+                        onValueChange = { subtitleQuery = it },
+                        label = { Text("Title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                item {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = subtitleLanguage,
+                            onValueChange = { subtitleLanguage = it },
+                            label = { Text("Language") },
+                            singleLine = true,
+                            modifier = Modifier.width(120.dp),
+                        )
+                        Button(
+                            onClick = ::runSubtitleSearch,
+                            enabled = !subtitleSearching,
+                        ) {
+                            Text(if (subtitleSearching) "Searching…" else "Search")
+                        }
+                    }
+                }
+                subtitleSearchError?.let { message ->
+                    item {
+                        Text(
+                            message,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                if (subtitleSearching) {
+                    item {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                }
+                items(subtitleResults) { result ->
+                    ListItem(
+                        headlineContent = {
+                            Text(
+                                result.title.ifBlank { result.fileName },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                "${result.language} · ${result.release} · ${result.downloads} downloads",
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        modifier = Modifier.clickable { downloadSubtitle(result) },
+                    )
+                }
+            }
+        }
+    }
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -1134,6 +1330,7 @@ private fun TracksSheet(
     tracks: Tracks?,
     onDismiss: () -> Unit,
     onLoadSubtitle: () -> Unit,
+    onSearchOnline: () -> Unit,
     subtitleScale: Float,
     onSubtitleScale: (Float) -> Unit,
     subtitleBackground: Boolean,
@@ -1169,6 +1366,10 @@ private fun TracksSheet(
                     onClick = onLoadSubtitle,
                     modifier = Modifier.padding(horizontal = 8.dp),
                 ) { Text("Load subtitle file…") }
+                TextButton(
+                    onClick = onSearchOnline,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                ) { Text("Search online subtitles…") }
             }
             item {
                 Text(

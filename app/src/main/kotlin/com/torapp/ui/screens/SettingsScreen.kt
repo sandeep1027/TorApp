@@ -123,6 +123,9 @@ fun SettingsScreen(
     var realDebridToken by remember(settings.realDebridToken) {
         mutableStateOf(settings.realDebridToken)
     }
+    var subtitleApiKey by remember(settings.subtitleApiKey) {
+        mutableStateOf(settings.subtitleApiKey)
+    }
     var downloadLimit by remember(settings.downloadLimitKbps) {
         mutableStateOf(settings.downloadLimitKbps.takeIf { it > 0 }?.toString().orEmpty())
     }
@@ -521,6 +524,42 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+        }
+
+        item {
+            SectionCard("Subtitles") {
+                Text(
+                    "OpenSubtitles API key",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    "Online subtitle search is disabled until a key is set. Each person supplies their own free key.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = subtitleApiKey,
+                    onValueChange = { subtitleApiKey = it },
+                    label = { Text("API key") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        viewModel.setSubtitleApiKey(subtitleApiKey)
+                        onNotice("Subtitle API key saved")
+                    }) { Text("Save") }
+                    OutlinedButton(onClick = {
+                        context.startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://www.opensubtitles.com/en/consumers"),
+                            ),
+                        )
+                    }) { Text("Get free key") }
                 }
             }
         }

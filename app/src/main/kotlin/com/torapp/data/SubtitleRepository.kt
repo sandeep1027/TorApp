@@ -1,0 +1,92 @@
+package com.torapp.data
+
+import android.content.Context
+import com.torapp.BuildConfig
+import com.torapp.core.net.HttpFetcher
+import com.torapp.core.net.percentEncode
+import java.io.File
+import org.json.JSONObject
+
+data class SubtitleResult(
+    val fileId: Long,
+    val title: String,
+    val fileName: String,
+    val language: String,
+    val release: String,
+    val downloads: Int,
+)
+
+class SubtitleRepository(
+    private val context: Context,
+    private val fetcher: HttpFetcher,
+    private val settings: SettingsStore,
+) {
+    private fun key(): String = settings.current.subtitleApiKey.trim()
+
+    private fun headers(): Map<String, String> = mapOf(
+        "Api-Key" to key(),
+        "User-Agent" to "TorApp/${BuildConfig.VERSION_NAME}",
+        "Accept" to "application/json",
+    )
+
+    suspend fun search(query: String, language: String = "en"): List<SubtitleResult> {
+        val apiKey = key()
+        if (apiKey.isBlank()) throw IllegalStateException("OpenSubtitles API key is not set")
+        val url = "https://api.opensubtitles.com/api/v1/subtitles" +
+            "?query=${percentEncode(query)}" +
+            "&languages=${percentEncode(language)}" +
+            "&order_by=download_count&order_direction=desc"
+        val response = fetcher.get(url, headers())
+        if (!response.ok) {
+            throw IllegalStateException("OpenSubtitles HTTP ${response.status}")
+        }
+        val data = JSONObject(response.body).optJSONArray("data") ?: return emptyList()
+        return buildList {
+            for (index in 0 until data.length()) {
+                val item = data.optJSONObject(index) ?: continue
+                val attributes = item.optJSONObject("attributes") ?: continue
+                val file = attributes.optJSONArray("files")?.optJSONObject(0) ?: continue
+                val fileId = file.optLong("file_id", 0L)
+                if (fileId <= 0L) continue
+                val title = attributes
+                    .optJSONObject("feature_details")
+                    ?.optString("title")
+                    .orEmpty()
+                    .ifBlank { item.optString("id") }
+                add(
+                    SubtitleResult(
+                        fileId = fileId,
+                        title = title,
+                        fileName = file.optString("file_name"),
+                        language = attributes.optString("language", language),
+                        release = attributes.optString("release"),
+                        downloads = attributes.optInt("download_count", 0),
+                    ),
+                )
+            }
+        }
+    }
+
+    suspend fun download(result: SubtitleResult): File? {
+        val apiKey = key()
+        if (apiKey.isBlank()) return null
+        val response = fetcher.post(
+            "https://api.opensubtitles.com/api/v1/download",
+            JSONObject().put("file_id", result.fileId).toString(),
+            "application/json",
+            headers(),
+        )
+        if (!response.ok) throw IllegalStateException("OpenSubtitles download HTTP ${response.status}")
+        val link = JSONObject(response.body).optString("link")
+        if (link.isBlank()) return null
+        val fileResponse = fetcher.get(link)
+        if (!fileResponse.ok) throw IllegalStateException("Subtitle file HTTP ${fileResponse.status}")
+        val name = result.fileName.ifBlank { "opensubtitles-${result.fileId}.srt" }
+            .substringAfterLast('/')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val dir = File(context.cacheDir, "subtitles").apply { mkdirs() }
+        val file = File(dir, name.ifBlank { "${result.fileId}.srt" })
+        file.writeText(fileResponse.body)
+        return file
+    }
+}
