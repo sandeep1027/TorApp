@@ -18,10 +18,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -31,13 +34,18 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +68,9 @@ import com.torapp.core.format.formatBytes
 import com.torapp.core.format.formatBytesPerSec
 import com.torapp.core.format.formatEta
 import com.torapp.core.model.SourceId
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val Good = Color(0xFF86D6A2)
 private val Bad = Color(0xFFEE7D92)
@@ -72,9 +83,12 @@ fun DownloadsScreen(
     onSelectFiles: (String) -> Unit,
 ) {
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    var scheduleFor by remember { mutableStateOf<DownloadRecord?>(null) }
     val active = downloads.filter {
-        it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
+        it.status == DownloadStatus.DOWNLOADING ||
+            (it.status == DownloadStatus.QUEUED && it.scheduledAt == null)
     }
+    val seeding = downloads.count { it.status == DownloadStatus.SEEDING }
     val speed = active.sumOf { it.speed }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -83,6 +97,7 @@ fun DownloadsScreen(
             subtitle = when {
                 active.isNotEmpty() -> "${active.size} active" +
                     formatBytesPerSec(speed).takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
+                seeding > 0 -> "$seeding seeding"
                 downloads.isNotEmpty() -> "${downloads.size} in the list, nothing running"
                 else -> "Nothing downloading"
             },
@@ -111,11 +126,70 @@ fun DownloadsScreen(
                         onStream = { onStream(record.id) },
                         onDetails = { onDetails(record.id) },
                         onSelectFiles = { onSelectFiles(record.id) },
+                        onMoveUp = { viewModel.moveUp(record.id) },
+                        onMoveDown = { viewModel.moveDown(record.id) },
+                        onSchedule = { scheduleFor = record },
+                        onStopSeeding = { viewModel.stopSeeding(record.id) },
                     )
                 }
             }
         }
     }
+
+    scheduleFor?.let { record ->
+        ScheduleDialog(
+            record = record,
+            onDismiss = { scheduleFor = null },
+            onSchedule = { atMillis ->
+                viewModel.schedule(record.id, atMillis)
+                scheduleFor = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun ScheduleDialog(
+    record: DownloadRecord,
+    onDismiss: () -> Unit,
+    onSchedule: (Long?) -> Unit,
+) {
+    val now = System.currentTimeMillis()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Schedule download") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = cleanText(record.name),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                record.scheduledAt?.let {
+                    Text(
+                        text = "Current: ${formatClock(it)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                listOf(15 to "15 min", 60 to "1 hour", 180 to "3 hours", 1440 to "1 day")
+                    .forEach { (minutes, label) ->
+                        TextButton(
+                            onClick = { onSchedule(now + minutes * 60_000L) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("In $label") }
+                    }
+                TextButton(
+                    onClick = { onSchedule(null) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Start now / clear schedule") }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable
@@ -128,6 +202,10 @@ private fun DownloadCard(
     onStream: () -> Unit,
     onDetails: () -> Unit,
     onSelectFiles: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onSchedule: () -> Unit,
+    onStopSeeding: () -> Unit,
 ) {
     val statusColor = when (record.status) {
         DownloadStatus.DOWNLOADING -> MaterialTheme.colorScheme.primary
@@ -135,13 +213,15 @@ private fun DownloadCard(
         DownloadStatus.PAUSED -> MaterialTheme.colorScheme.onSurfaceVariant
         DownloadStatus.FAILED -> Bad
         DownloadStatus.SELECTING -> MaterialTheme.colorScheme.secondary
+        DownloadStatus.SEEDING -> Good
     }
     val statusText = when (record.status) {
         DownloadStatus.DOWNLOADING -> "Downloading"
-        DownloadStatus.QUEUED -> "Queued"
+        DownloadStatus.QUEUED -> record.scheduledAt?.let { "Scheduled ${formatClock(it)}" } ?: "Queued"
         DownloadStatus.PAUSED -> "Paused"
         DownloadStatus.FAILED -> "Failed"
         DownloadStatus.SELECTING -> "Select files"
+        DownloadStatus.SEEDING -> "Seeding"
     }
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -165,6 +245,7 @@ private fun DownloadCard(
                             DownloadStatus.FAILED -> Icons.Rounded.ErrorOutline
                             DownloadStatus.PAUSED -> Icons.Rounded.Pause
                             DownloadStatus.SELECTING -> Icons.Rounded.Checklist
+                            DownloadStatus.SEEDING -> Icons.Rounded.CloudUpload
                             else -> Icons.Rounded.CloudDownload
                         },
                         contentDescription = null,
@@ -192,6 +273,14 @@ private fun DownloadCard(
                         )
                     }
                 }
+                if (record.status == DownloadStatus.QUEUED) {
+                    IconButton(onClick = onMoveUp) {
+                        Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move up")
+                    }
+                    IconButton(onClick = onMoveDown) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move down")
+                    }
+                }
                 when (record.status) {
                     DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> IconButton(onClick = onPause) {
                         Icon(Icons.Rounded.Pause, contentDescription = "Pause")
@@ -204,6 +293,16 @@ private fun DownloadCard(
                     }
                     DownloadStatus.SELECTING -> IconButton(onClick = onSelectFiles) {
                         Icon(Icons.Rounded.Checklist, contentDescription = "Select files")
+                    }
+                    DownloadStatus.SEEDING -> IconButton(onClick = onStopSeeding) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Stop seeding")
+                    }
+                }
+                if (record.status != DownloadStatus.SEEDING &&
+                    record.status != DownloadStatus.SELECTING
+                ) {
+                    IconButton(onClick = onSchedule) {
+                        Icon(Icons.Rounded.Schedule, contentDescription = "Schedule")
                     }
                 }
                 val canStream = record.kind == DownloadKind.TORRENT &&
@@ -302,3 +401,6 @@ private fun DownloadCard(
         }
     }
 }
+
+private fun formatClock(millis: Long): String =
+    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))

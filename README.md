@@ -40,6 +40,8 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - **Built-in Media3 player**: custom controls, seek/brightness/volume gestures, external subtitle files, subtitle size/background, subtitle/audio/video track picker, sleep timer, audio-only, playback speed, resize modes, remembered speed/resize and PiP
 - **Continue watching**: per-file resume position is saved on pause/exit and restored when the player is ready
 - **Global and per-torrent speed limits**: download/upload KB/s in Settings, plus torrent-details limits; seed ratio and seed-time limits; Wi-Fi-only and charging-only pause rules
+- **Queue controls**: reorder queued downloads, schedule a start at 15 min/1 h/3 h/1 day, and start scheduled items immediately
+- **Seed manager**: completed torrents remain visible as SEEDING with a Stop seeding action
 - **Debrid account status**: check provider premium/expiry from Settings after saving a token
 - **Local HTTP stream server** on `127.0.0.1` with Range support, a per-run path token, and a foreground Streaming service
 - **Progressive playback**: verified in the built-in Media3 player while a torrent is still downloading; active streams stay in TorApp, completed files can use the chosen external player

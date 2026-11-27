@@ -77,6 +77,7 @@ class DownloadRepository(
     private val directJobs = ConcurrentHashMap<String, Job>()
     private val seedJobs = ConcurrentHashMap<String, Job>()
     private var policyJob: Job? = null
+    private var schedulerJob: Job? = null
     private val directClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -97,6 +98,7 @@ class DownloadRepository(
             engine.events.collect { onEngineEvent(it) }
         }
         ensurePolicyMonitor()
+        ensureScheduler()
         // The native session is opened lazily: restore() or the first add()
         // starts it only when something can transfer, so a history-only launch
         // does not pay libtorrent's native init and class-loading cost.
@@ -111,6 +113,73 @@ class DownloadRepository(
                 enforcePolicy()
             }
         }
+    }
+
+    private fun ensureScheduler() {
+        if (schedulerJob?.isActive == true) return
+        schedulerJob = scope.launch {
+            while (isActive) {
+                delay(30_000)
+                promote()
+            }
+        }
+    }
+
+    fun schedule(id: String, atMillis: Long?) {
+        val record = _downloads.value.firstOrNull { it.id == id } ?: return
+        if (record.status == DownloadStatus.SEEDING ||
+            record.status == DownloadStatus.SELECTING ||
+            record.status == DownloadStatus.FAILED
+        ) {
+            return
+        }
+        if (record.kind == DownloadKind.TORRENT) {
+            if (record.status == DownloadStatus.DOWNLOADING) engine.pause(id)
+        } else {
+            directJobs.remove(id)?.cancel()
+        }
+        updateRecord(id) {
+            it.copy(
+                status = DownloadStatus.QUEUED,
+                scheduledAt = atMillis,
+                error = null,
+                speed = 0,
+            )
+        }
+        ensureScheduler()
+        ensureService()
+        schedulePersist()
+        if (atMillis == null || atMillis <= System.currentTimeMillis()) promote()
+        _notices.tryEmit(
+            if (atMillis == null) "Starting ${record.name}" else "Scheduled: ${record.name}",
+        )
+    }
+
+    fun move(id: String, delta: Int) {
+        if (delta == 0) return
+        var changed = false
+        _downloads.update { list ->
+            val index = list.indexOfFirst { it.id == id }
+            if (index < 0) return@update list
+            val target = (index + delta).coerceIn(0, list.lastIndex)
+            if (target == index) return@update list
+            changed = true
+            list.toMutableList().apply { add(target, removeAt(index)) }
+        }
+        if (changed) {
+            schedulePersist()
+            promote()
+        }
+    }
+
+    fun stopSeeding(id: String) {
+        val record = _downloads.value.firstOrNull { it.id == id } ?: return
+        seedJobs.remove(id)?.cancel()
+        engine.remove(id)
+        _downloads.update { list -> list.filterNot { it.id == id } }
+        ensureService()
+        schedulePersist()
+        _notices.tryEmit("Stopped seeding: ${record.name}")
     }
 
     private fun enforcePolicy() {
@@ -180,26 +249,38 @@ class DownloadRepository(
         var active = 0
         val restored = merged.map { record ->
             val normalized = record.copy(speed = 0, peers = 0, etaSeconds = null)
-            when (normalized.status) {
+            val clearedSchedule = if (normalized.scheduledAt != null &&
+                normalized.scheduledAt <= System.currentTimeMillis()
+            ) {
+                normalized.copy(scheduledAt = null)
+            } else {
+                normalized
+            }
+            when (clearedSchedule.status) {
                 DownloadStatus.DOWNLOADING -> {
                     if (max <= 0 || active < max) {
                         active++
-                        normalized
+                        clearedSchedule
                     } else {
-                        normalized.copy(status = DownloadStatus.QUEUED)
+                        clearedSchedule.copy(status = DownloadStatus.QUEUED)
                     }
                 }
-                else -> normalized
+                else -> clearedSchedule
             }
         }
         _downloads.value = restored
         for (record in restored.filter {
-            it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.SELECTING
+            it.status == DownloadStatus.DOWNLOADING ||
+                it.status == DownloadStatus.SELECTING ||
+                it.status == DownloadStatus.SEEDING
         }) {
             if (record.kind == DownloadKind.DEBRID) {
                 startDirect(record, targetFor(record))
             } else {
                 startEngine(record)
+            }
+            if (record.status == DownloadStatus.SEEDING) {
+                startSeedLimitMonitor(record.id, record.totalBytes)
             }
         }
         ensureService()
@@ -424,6 +505,10 @@ class DownloadRepository(
 
     fun cancel(id: String) {
         val record = _downloads.value.firstOrNull { it.id == id } ?: return
+        if (record.status == DownloadStatus.SEEDING) {
+            stopSeeding(id)
+            return
+        }
         if (record.kind == DownloadKind.DEBRID) {
             directJobs[id]?.cancel()
             runCatching { targetFor(record).delete() }
@@ -769,6 +854,7 @@ class DownloadRepository(
                     record.uploadLimitKbps * 1024,
                 )
             }
+            engine.resume(record.id)
         }.onFailure { error ->
             updateRecord(record.id) {
                 it.copy(
@@ -814,9 +900,8 @@ class DownloadRepository(
                 val timeReached = settings.current.seedTimeLimitMinutes > 0 &&
                     minutes >= settings.current.seedTimeLimitMinutes
                 if (ratioReached || timeReached) {
-                    engine.remove(id)
-                    seedJobs.remove(id)
                     _notices.tryEmit("Seeding limit reached: ${detail.name}")
+                    stopSeeding(id)
                     break
                 }
             }
@@ -1104,6 +1189,7 @@ class DownloadRepository(
         }
         val max = settings.current.maxDownloads
         val cap = if (max <= 0) Int.MAX_VALUE else max
+        val now = System.currentTimeMillis()
         val toStart = LinkedHashSet<String>()
         _downloads.update { current ->
             toStart.clear()
@@ -1111,18 +1197,37 @@ class DownloadRepository(
                 it.status == DownloadStatus.DOWNLOADING && it.kind == DownloadKind.TORRENT
             }
             current.map { record ->
-                if (record.status == DownloadStatus.QUEUED && active < cap) {
+                val due = record.scheduledAt == null || record.scheduledAt <= now
+                if (record.status == DownloadStatus.QUEUED && due && active < cap) {
                     active++
                     toStart.add(record.id)
-                    record.copy(status = DownloadStatus.DOWNLOADING)
+                    record.copy(status = DownloadStatus.DOWNLOADING, scheduledAt = null)
                 } else {
                     record
                 }
             }
         }
-        if (toStart.isEmpty()) return
         val byId = _downloads.value.associateBy { it.id }
         toStart.forEach { id -> byId[id]?.let(::startEngine) }
+
+        _downloads.value
+            .filter {
+                it.kind == DownloadKind.DEBRID &&
+                    it.status == DownloadStatus.QUEUED &&
+                    (it.scheduledAt == null || it.scheduledAt <= now)
+            }
+            .forEach { record ->
+                val updated = updateRecord(record.id) {
+                    it.copy(
+                        status = DownloadStatus.DOWNLOADING,
+                        scheduledAt = null,
+                        error = null,
+                        speed = 0,
+                    )
+                }
+                if (updated != null) startDirect(updated, targetFor(updated))
+            }
+
         ensureService()
         schedulePersist()
         ensureTicker()
@@ -1136,7 +1241,9 @@ class DownloadRepository(
         // retries once the user is back.
         if (!appForeground) return
         if (_downloads.value.any {
-                it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
+                it.status == DownloadStatus.DOWNLOADING ||
+                    (it.status == DownloadStatus.QUEUED &&
+                        (it.scheduledAt == null || it.scheduledAt <= System.currentTimeMillis()))
             }
         ) {
             runCatching { DownloadService.start(context) }
@@ -1198,12 +1305,23 @@ class DownloadRepository(
                 _history.update { current ->
                     (listOf(history) + current.filterNot { it.id == history.id }).take(HISTORY_MAX)
                 }
-                _downloads.update { list -> list.filterNot { it.id == event.id } }
-                if (!settings.current.keepSeeding) {
+                if (settings.current.keepSeeding) {
+                    updateRecord(event.id) {
+                        it.copy(
+                            status = DownloadStatus.SEEDING,
+                            progress = 100,
+                            downloadedBytes = it.totalBytes,
+                            speed = 0,
+                            peers = 0,
+                            etaSeconds = null,
+                            filePaths = paths,
+                        )
+                    }
+                    startSeedLimitMonitor(event.id, record.totalBytes)
+                } else {
+                    _downloads.update { list -> list.filterNot { it.id == event.id } }
                     seedJobs.remove(event.id)?.cancel()
                     engine.remove(event.id)
-                } else {
-                    startSeedLimitMonitor(event.id, record.totalBytes)
                 }
                 scope.launch { stateStore.saveHistory(_history.value) }
                 schedulePersist()

@@ -9,7 +9,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable
-enum class DownloadStatus { DOWNLOADING, QUEUED, PAUSED, FAILED, SELECTING }
+enum class DownloadStatus { DOWNLOADING, QUEUED, PAUSED, FAILED, SELECTING, SEEDING }
 
 @Serializable
 enum class DownloadKind { TORRENT, DEBRID }
@@ -31,6 +31,8 @@ data class DownloadRecord(
     val peers: Int = 0,
     val etaSeconds: Long? = null,
     val error: String? = null,
+    /** Epoch millis for a scheduled start; null means start now. */
+    val scheduledAt: Long? = null,
     val addedAt: Long = System.currentTimeMillis(),
     val filePaths: List<String> = emptyList(),
     /** User-edited tracker URLs; empty means the magnet/settings trackers are used. */

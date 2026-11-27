@@ -244,6 +244,10 @@ class DownloadsViewModel(private val repository: DownloadRepository) : ViewModel
     fun retry(id: String) = repository.retry(id)
     fun removeHistory(id: String, deleteFiles: Boolean) = repository.removeHistory(id, deleteFiles)
     fun addMagnet(input: String): Boolean = repository.addMagnet(input)
+    fun moveUp(id: String) = repository.move(id, -1)
+    fun moveDown(id: String) = repository.move(id, 1)
+    fun schedule(id: String, atMillis: Long?) = repository.schedule(id, atMillis)
+    fun stopSeeding(id: String) = repository.stopSeeding(id)
 }
 
 class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
