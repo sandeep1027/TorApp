@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -110,6 +111,9 @@ fun TorrentDetailsScreen(
     var tab by rememberSaveable(detail?.id) { mutableIntStateOf(0) }
     var showTrackerEditor by remember { mutableStateOf(false) }
     var trackerDraft by remember { mutableStateOf("") }
+    var showLimits by remember { mutableStateOf(false) }
+    var limitDown by remember { mutableStateOf("") }
+    var limitUp by remember { mutableStateOf("") }
 
     fun copy(label: String, value: String) {
         copyText(context, label, value)
@@ -123,6 +127,12 @@ fun TorrentDetailsScreen(
             onPauseResume = viewModel::pauseResume,
             onReannounce = viewModel::reannounce,
             onRecheck = viewModel::recheck,
+            onSpeedLimits = {
+                val (down, up) = viewModel.limits()
+                limitDown = down.takeIf { it > 0 }?.toString().orEmpty()
+                limitUp = up.takeIf { it > 0 }?.toString().orEmpty()
+                showLimits = true
+            },
             onCopyHash = { detail?.let { copy("info hash", it.infoHash) } },
             onCopyMagnet = { detail?.let { copy("magnet", magnetOf(it)) } },
         )
@@ -207,6 +217,50 @@ fun TorrentDetailsScreen(
             },
         )
     }
+
+    if (showLimits) {
+        AlertDialog(
+            onDismissRequest = { showLimits = false },
+            title = { Text("Torrent speed limits") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "0 means the global limit or unlimited.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = limitDown,
+                        onValueChange = { limitDown = it.filter(Char::isDigit).take(7) },
+                        label = { Text("Download KB/s") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = limitUp,
+                        onValueChange = { limitUp = it.filter(Char::isDigit).take(7) },
+                        label = { Text("Upload KB/s") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showLimits = false
+                        viewModel.setLimits(
+                            limitDown.toIntOrNull() ?: 0,
+                            limitUp.toIntOrNull() ?: 0,
+                        )
+                    },
+                ) { Text("Apply") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLimits = false }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -216,6 +270,7 @@ private fun DetailsHeader(
     onPauseResume: () -> Unit,
     onReannounce: () -> Unit,
     onRecheck: () -> Unit,
+    onSpeedLimits: () -> Unit,
     onCopyHash: () -> Unit,
     onCopyMagnet: () -> Unit,
 ) {
@@ -266,6 +321,11 @@ private fun DetailsHeader(
                     text = { Text("Force recheck") },
                     leadingIcon = { Icon(Icons.Rounded.CheckCircle, null) },
                     onClick = { menu = false; onRecheck() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Speed limits") },
+                    leadingIcon = { Icon(Icons.Rounded.Speed, null) },
+                    onClick = { menu = false; onSpeedLimits() },
                 )
                 DropdownMenuItem(
                     text = { Text("Copy info hash") },

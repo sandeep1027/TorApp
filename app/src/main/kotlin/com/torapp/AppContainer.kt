@@ -6,6 +6,7 @@ import com.torapp.data.DownloadRepository
 import com.torapp.data.OkHttpHttpFetcher
 import com.torapp.data.SettingsStore
 import com.torapp.data.UpdateChecker
+import com.torapp.data.UpdateInstaller
 import com.torapp.engine.LibtorrentEngine
 import com.torapp.engine.TorrentEngine
 import com.torapp.core.net.RetryingHttpFetcher
@@ -28,6 +29,7 @@ class AppContainer(context: Context) {
     val debrid = DebridRepository(fetcher, settings)
     val repository = DownloadRepository(appContext, settings, engine, debrid)
     val updateChecker = UpdateChecker(fetcher)
+    val installer = UpdateInstaller(appContext)
     val streamServer = com.torapp.stream.StreamServer(appContext, repository)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 

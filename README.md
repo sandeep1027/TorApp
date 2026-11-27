@@ -39,16 +39,16 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - **External player picker** for completed files: choose any installed video player, or ask every time; built-in Media3 is the default
 - **Built-in Media3 player**: custom controls, seek/brightness/volume gestures, external subtitle files, subtitle size/background, subtitle/audio/video track picker, sleep timer, audio-only, playback speed, resize modes, remembered speed/resize and PiP
 - **Continue watching**: per-file resume position is saved on pause/exit and restored when the player is ready
-- **Global speed limits**: download/upload KB/s limits in Settings, applied to the libtorrent session
+- **Global and per-torrent speed limits**: download/upload KB/s in Settings, plus torrent-details limits; seed ratio and seed-time limits; Wi-Fi-only and charging-only pause rules
 - **Debrid account status**: check provider premium/expiry from Settings after saving a token
 - **Local HTTP stream server** on `127.0.0.1` with Range support, a per-run path token, and a foreground Streaming service
 - **Progressive playback**: verified in the built-in Media3 player while a torrent is still downloading; active streams stay in TorApp, completed files can use the chosen external player
 - **Torrent details**: Status, Files, Trackers and Peers tabs with a one-second live refresh
 - **SAF export folder + MediaStore**: choose a persistable folder in Settings; export completed files from Library to that folder or to `Downloads/TorApp`
-- **In-app update check**: reads the latest GitHub `main` commits and release, shows a changelog dialog with a Download button
+- **In-app update check + installer**: reads GitHub commits/release, shows a changelog, downloads the APK in-app, verifies SHA-256 and the signing certificate, then opens Android's installer
 - **Tracker editing**: one announce URL per line, replace + force reannounce; per-file Normal/High/Skip priorities persist across restart
 - **TorBox / Real-Debrid (optional, off by default)**: recommended provider, multi-file selection, cached-only, account/plan status, and expired-link re-resolve on retry
-- Settings: theme, concurrency, sequential download, keep seeding, download folder, SAF export folder, extra trackers, preferred player, debrid tokens
+- Settings: theme, concurrency, download/upload limits, seed ratio/time, Wi-Fi/charging rules, sequential download, keep seeding, download folder, SAF export folder, extra trackers, preferred player, debrid tokens
 - First-launch legal disclaimer, and a source/health status row
 
 ### Emulator smoke test

@@ -257,6 +257,12 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
         store.update { it.copy(downloadLimitKbps = value.coerceIn(0, 1_000_000)) }
     fun setUploadLimitKbps(value: Int) =
         store.update { it.copy(uploadLimitKbps = value.coerceIn(0, 1_000_000)) }
+    fun setSeedRatioLimit(value: Float) =
+        store.update { it.copy(seedRatioLimit = value.coerceIn(0f, 100f)) }
+    fun setSeedTimeLimitMinutes(value: Int) =
+        store.update { it.copy(seedTimeLimitMinutes = value.coerceIn(0, 100_000)) }
+    fun setWifiOnly(value: Boolean) = store.update { it.copy(wifiOnly = value) }
+    fun setChargingOnly(value: Boolean) = store.update { it.copy(chargingOnly = value) }
     fun setHideDead(value: Boolean) = store.update { it.copy(hideDead = value) }
     fun setPlayerPreference(preference: PlayerPreference) =
         store.update { it.copy(playerPreference = preference) }
@@ -371,6 +377,19 @@ class TorrentDetailsViewModel(
         viewModelScope.launch {
             val ok = repository.setFilePriorities(id, priorities)
             _notices.emit(if (ok) "File priorities applied" else "Could not apply file priorities")
+            refresh()
+        }
+    }
+
+    fun limits(): Pair<Int, Int> {
+        val record = repository.downloads.value.firstOrNull { it.id == id }
+        return (record?.downloadLimitKbps ?: 0) to (record?.uploadLimitKbps ?: 0)
+    }
+
+    fun setLimits(downloadKbps: Int, uploadKbps: Int) {
+        viewModelScope.launch {
+            repository.setTorrentLimits(id, downloadKbps, uploadKbps)
+            _notices.emit("Torrent speed limits updated")
             refresh()
         }
     }

@@ -102,6 +102,9 @@ interface TorrentEngine {
     /** Global libtorrent rate limits in bytes/second; 0 means unlimited. */
     fun setRateLimits(downloadBytesPerSecond: Int, uploadBytesPerSecond: Int)
 
+    /** Per-torrent limits in bytes/second; 0 means follow the global limit. */
+    fun setTorrentRateLimits(id: String, downloadBytesPerSecond: Int, uploadBytesPerSecond: Int)
+
     /** Add an imported .torrent file; the id is its info hash. */
     fun addTorrent(id: String, torrentFile: File, saveDir: String, sequential: Boolean)
 

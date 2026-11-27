@@ -112,6 +112,19 @@ class LibtorrentEngine : TorrentEngine {
         }
     }
 
+    override fun setTorrentRateLimits(
+        id: String,
+        downloadBytesPerSecond: Int,
+        uploadBytesPerSecond: Int,
+    ) {
+        runCatching {
+            handle(id)?.let { torrent ->
+                torrent.setDownloadLimit(downloadBytesPerSecond.coerceAtLeast(0))
+                torrent.setUploadLimit(uploadBytesPerSecond.coerceAtLeast(0))
+            }
+        }
+    }
+
     override fun pause(id: String) {
         runCatching { handle(id)?.pause() }
     }

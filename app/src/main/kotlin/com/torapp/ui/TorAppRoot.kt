@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
@@ -20,6 +21,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -55,6 +57,7 @@ import com.torapp.data.DownloadStatus
 import com.torapp.data.PlayerPreference
 import com.torapp.data.ThemeMode
 import com.torapp.data.UpdateInfo
+import com.torapp.data.UpdateInstallState
 import com.torapp.stream.ExternalPlayer
 import com.torapp.stream.StreamService
 import com.torapp.ui.screens.DownloadsScreen
@@ -89,8 +92,10 @@ fun TorAppRoot() {
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     val disclaimerAccepted by container.settings.disclaimerAccepted.collectAsStateWithLifecycle()
     val dismissedUpdate by container.settings.dismissedUpdate.collectAsStateWithLifecycle()
+    val installerState by container.installer.state.collectAsStateWithLifecycle()
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     LaunchedEffect(Unit) {
+        container.installer.reset()
         val info = runCatching { container.updateChecker.check() }.getOrNull()
         if (info?.updateAvailable == true && info.latestCommit != dismissedUpdate) {
             updateInfo = info
@@ -456,6 +461,7 @@ fun TorAppRoot() {
             AlertDialog(
                 onDismissRequest = {
                     container.settings.dismissUpdate(info.latestCommit)
+                    container.installer.reset()
                     updateInfo = null
                 },
                 title = { Text("Update available") },
@@ -481,22 +487,61 @@ fun TorAppRoot() {
                                 )
                             }
                         }
+                        when (val installState = installerState) {
+                            is UpdateInstallState.Downloading -> {
+                                LinearProgressIndicator(
+                                    progress = { installState.progress / 100f },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Text(
+                                    "Downloading ${installState.progress}%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            is UpdateInstallState.Ready -> Text(
+                                "Downloaded and signature-verified. Tap Install.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            is UpdateInstallState.Error -> Text(
+                                installState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            UpdateInstallState.Idle -> Unit
+                        }
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl)),
-                            )
-                        }
-                        container.settings.dismissUpdate(info.latestCommit)
-                        updateInfo = null
-                    }) { Text("Download") }
+                    when (val installState = installerState) {
+                        is UpdateInstallState.Ready -> TextButton(
+                            onClick = { container.installer.install(installState) },
+                        ) { Text("Install") }
+                        is UpdateInstallState.Downloading -> TextButton(
+                            onClick = {},
+                            enabled = false,
+                        ) { Text("Downloading…") }
+                        else -> TextButton(
+                            onClick = {
+                                if (info.apkUrl != null) {
+                                    container.installer.download(info)
+                                } else {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Intent.ACTION_VIEW,
+                                                Uri.parse(info.releaseUrl),
+                                            ),
+                                        )
+                                    }
+                                }
+                            },
+                        ) { Text(if (info.apkUrl != null) "Download" else "Open release") }
+                    }
                 },
                 dismissButton = {
                     TextButton(onClick = {
                         container.settings.dismissUpdate(info.latestCommit)
+                        container.installer.reset()
                         updateInfo = null
                     }) { Text("Later") }
                 },

@@ -16,6 +16,9 @@ data class UpdateInfo(
     val releaseUrl: String,
     val downloadUrl: String,
     val updateAvailable: Boolean,
+    val apkUrl: String? = null,
+    val apkSha256: String? = null,
+    val apkSize: Long = 0L,
 )
 
 /**
@@ -66,16 +69,20 @@ class UpdateChecker(private val fetcher: HttpFetcher) {
         val releaseUrl = release?.optString("html_url")
             ?.takeIf { it.isNotBlank() }
             ?: RELEASES_PAGE
-        val downloadUrl = release
+        val apkAsset = release
             ?.optJSONArray("assets")
             ?.let { assets ->
                 (0 until assets.length())
                     .mapNotNull { assets.optJSONObject(it) }
                     .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
-                    ?.optString("browser_download_url")
-                    ?.takeIf { it.isNotBlank() }
             }
-            ?: releaseUrl
+        val apkUrl = apkAsset?.optString("browser_download_url")
+            ?.takeIf { it.isNotBlank() }
+        val apkSha256 = apkAsset?.optString("digest")
+            ?.takeIf { it.startsWith("sha256:", ignoreCase = true) }
+            ?.substringAfter(':')
+        val apkSize = apkAsset?.optLong("size")?.coerceAtLeast(0L) ?: 0L
+        val downloadUrl = apkUrl ?: releaseUrl
 
         val versionNewer = latestVersion.isNotBlank() &&
             compareVersions(latestVersion, currentVersion) > 0
@@ -93,6 +100,9 @@ class UpdateChecker(private val fetcher: HttpFetcher) {
             releaseUrl = releaseUrl,
             downloadUrl = downloadUrl,
             updateAvailable = versionNewer || commitNewer,
+            apkUrl = apkUrl,
+            apkSha256 = apkSha256,
+            apkSize = apkSize,
         )
     }
 

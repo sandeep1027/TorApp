@@ -38,6 +38,9 @@ data class DownloadRecord(
     /** FilePriority ordinals (NORMAL, HIGH, IGNORE), in torrent file order. */
     val filePriorities: List<Int> = emptyList(),
     val kind: DownloadKind = DownloadKind.TORRENT,
+    /** Per-torrent limits in KB/s; 0 means use the global limit. */
+    val downloadLimitKbps: Int = 0,
+    val uploadLimitKbps: Int = 0,
     /** Signed direct URL for a debrid download. */
     val directUrl: String = "",
     /** Human-readable provider label (TorBox / Real-Debrid). */

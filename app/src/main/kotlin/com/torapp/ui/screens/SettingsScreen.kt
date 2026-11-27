@@ -97,6 +97,12 @@ fun SettingsScreen(
     var uploadLimit by remember(settings.uploadLimitKbps) {
         mutableStateOf(settings.uploadLimitKbps.takeIf { it > 0 }?.toString().orEmpty())
     }
+    var seedRatio by remember(settings.seedRatioLimit) {
+        mutableStateOf(settings.seedRatioLimit.takeIf { it > 0f }?.toString().orEmpty())
+    }
+    var seedTime by remember(settings.seedTimeLimitMinutes) {
+        mutableStateOf(settings.seedTimeLimitMinutes.takeIf { it > 0 }?.toString().orEmpty())
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -333,6 +339,44 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = seedRatio,
+                        onValueChange = { value ->
+                            seedRatio = value.filter { it.isDigit() || it == '.' }.take(6)
+                            viewModel.setSeedRatioLimit(seedRatio.toFloatOrNull() ?: 0f)
+                        },
+                        label = { Text("Seed ratio") },
+                        supportingText = { Text("0 = no limit") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = seedTime,
+                        onValueChange = { value ->
+                            seedTime = value.filter(Char::isDigit).take(6)
+                            viewModel.setSeedTimeLimitMinutes(seedTime.toIntOrNull() ?: 0)
+                        },
+                        label = { Text("Seed minutes") },
+                        supportingText = { Text("0 = no limit") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                SettingSwitch(
+                    title = "Wi-Fi only",
+                    subtitle = "Pause torrent traffic when not on Wi-Fi or Ethernet.",
+                    checked = settings.wifiOnly,
+                    onChange = viewModel::setWifiOnly,
+                )
+                SettingSwitch(
+                    title = "Charging only",
+                    subtitle = "Pause torrent traffic while the device is on battery.",
+                    checked = settings.chargingOnly,
+                    onChange = viewModel::setChargingOnly,
+                )
                 SettingSwitch(
                     title = "Sequential download",
                     subtitle = "Fetch pieces in order so media can start sooner.",

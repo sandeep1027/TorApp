@@ -19,6 +19,10 @@ data class AppSettings(
     val sequentialDownload: Boolean = true,
     val downloadLimitKbps: Int = 0,
     val uploadLimitKbps: Int = 0,
+    val seedRatioLimit: Float = 0f,
+    val seedTimeLimitMinutes: Int = 0,
+    val wifiOnly: Boolean = false,
+    val chargingOnly: Boolean = false,
     val hideDead: Boolean = false,
     val trackers: List<String> = emptyList(),
     val playerPreference: PlayerPreference = PlayerPreference.BUILT_IN,
@@ -88,6 +92,10 @@ class SettingsStore(context: Context) {
             sequentialDownload = prefs.getBoolean(KEY_SEQUENTIAL, true),
             downloadLimitKbps = prefs.getInt(KEY_DOWNLOAD_LIMIT, 0).coerceAtLeast(0),
             uploadLimitKbps = prefs.getInt(KEY_UPLOAD_LIMIT, 0).coerceAtLeast(0),
+            seedRatioLimit = prefs.getFloat(KEY_SEED_RATIO, 0f).coerceAtLeast(0f),
+            seedTimeLimitMinutes = prefs.getInt(KEY_SEED_TIME, 0).coerceAtLeast(0),
+            wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, false),
+            chargingOnly = prefs.getBoolean(KEY_CHARGING_ONLY, false),
             hideDead = prefs.getBoolean(KEY_HIDE_DEAD, false),
             trackers = prefs.getStringSet(KEY_TRACKERS, emptySet())
                 ?.filter { it.isNotBlank() }
@@ -117,6 +125,10 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_SEQUENTIAL, settings.sequentialDownload)
             .putInt(KEY_DOWNLOAD_LIMIT, settings.downloadLimitKbps)
             .putInt(KEY_UPLOAD_LIMIT, settings.uploadLimitKbps)
+            .putFloat(KEY_SEED_RATIO, settings.seedRatioLimit)
+            .putInt(KEY_SEED_TIME, settings.seedTimeLimitMinutes)
+            .putBoolean(KEY_WIFI_ONLY, settings.wifiOnly)
+            .putBoolean(KEY_CHARGING_ONLY, settings.chargingOnly)
             .putBoolean(KEY_HIDE_DEAD, settings.hideDead)
             .putStringSet(KEY_TRACKERS, settings.trackers.toSet())
             .putString(KEY_PLAYER, settings.playerPreference.name)
@@ -137,6 +149,10 @@ class SettingsStore(context: Context) {
         const val KEY_SEQUENTIAL = "sequential_download"
         const val KEY_DOWNLOAD_LIMIT = "download_limit_kbps"
         const val KEY_UPLOAD_LIMIT = "upload_limit_kbps"
+        const val KEY_SEED_RATIO = "seed_ratio_limit"
+        const val KEY_SEED_TIME = "seed_time_limit_minutes"
+        const val KEY_WIFI_ONLY = "wifi_only"
+        const val KEY_CHARGING_ONLY = "charging_only"
         const val KEY_HIDE_DEAD = "hide_dead"
         const val KEY_TRACKERS = "extra_trackers"
         const val KEY_DISCLAIMER = "disclaimer_accepted"

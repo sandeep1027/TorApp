@@ -75,6 +75,8 @@ class DownloadRepository(
     private var appForeground = false
 
     private val directJobs = ConcurrentHashMap<String, Job>()
+    private val seedJobs = ConcurrentHashMap<String, Job>()
+    private var policyJob: Job? = null
     private val directClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -94,10 +96,75 @@ class DownloadRepository(
         scope.launch {
             engine.events.collect { onEngineEvent(it) }
         }
+        ensurePolicyMonitor()
         // The native session is opened lazily: restore() or the first add()
         // starts it only when something can transfer, so a history-only launch
         // does not pay libtorrent's native init and class-loading cost.
         scope.launch(Dispatchers.IO) { restore() }
+    }
+
+    private fun ensurePolicyMonitor() {
+        if (policyJob?.isActive == true) return
+        policyJob = scope.launch {
+            while (isActive) {
+                delay(15_000)
+                enforcePolicy()
+            }
+        }
+    }
+
+    private fun enforcePolicy() {
+        val reason = TransferPolicy.denyReason(
+            context = context,
+            wifiOnly = settings.current.wifiOnly,
+            chargingOnly = settings.current.chargingOnly,
+        )
+        if (reason != null) {
+            val affected = _downloads.value.filter { it.status == DownloadStatus.DOWNLOADING }
+            if (affected.isEmpty()) return
+            affected.forEach { record ->
+                if (record.kind == DownloadKind.TORRENT) {
+                    engine.pause(record.id)
+                } else {
+                    directJobs[record.id]?.cancel()
+                }
+            }
+            _downloads.update { list ->
+                list.map { record ->
+                    if (record.status == DownloadStatus.DOWNLOADING) {
+                        record.copy(status = DownloadStatus.QUEUED, error = reason, speed = 0)
+                    } else {
+                        record
+                    }
+                }
+            }
+            ensureService()
+            schedulePersist()
+            _notices.tryEmit(reason)
+            return
+        }
+
+        val waitingDirect = _downloads.value.filter {
+            it.kind == DownloadKind.DEBRID &&
+                it.status == DownloadStatus.QUEUED &&
+                it.error?.startsWith("Waiting for") == true
+        }
+        waitingDirect.forEach { record ->
+            updateRecord(record.id) { it.copy(status = DownloadStatus.DOWNLOADING, error = null) }
+            startDirect(record, targetFor(record))
+        }
+        _downloads.update { list ->
+            list.map { record ->
+                if (record.status == DownloadStatus.QUEUED &&
+                    record.error?.startsWith("Waiting for") == true
+                ) {
+                    record.copy(error = null)
+                } else {
+                    record
+                }
+            }
+        }
+        promote()
     }
 
     private suspend fun restore() {
@@ -662,6 +729,18 @@ class DownloadRepository(
     }
 
     private fun startEngine(record: DownloadRecord) {
+        val denied = TransferPolicy.denyReason(
+            context,
+            settings.current.wifiOnly,
+            settings.current.chargingOnly,
+        )
+        if (denied != null) {
+            updateRecord(record.id) {
+                it.copy(status = DownloadStatus.QUEUED, error = denied, speed = 0)
+            }
+            ensureService()
+            return
+        }
         runCatching {
             val extra = (settings.current.trackers + record.trackers).distinct()
             if (record.torrentFile != null) {
@@ -683,6 +762,13 @@ class DownloadRepository(
                     engine.replaceTrackers(record.id, record.trackers)
                 }
             }
+            if (record.downloadLimitKbps > 0 || record.uploadLimitKbps > 0) {
+                engine.setTorrentRateLimits(
+                    record.id,
+                    record.downloadLimitKbps * 1024,
+                    record.uploadLimitKbps * 1024,
+                )
+            }
         }.onFailure { error ->
             updateRecord(record.id) {
                 it.copy(
@@ -694,6 +780,47 @@ class DownloadRepository(
             }
         }
         ensureService()
+    }
+
+    fun setTorrentLimits(id: String, downloadKbps: Int, uploadKbps: Int) {
+        val record = _downloads.value.firstOrNull { it.id == id } ?: return
+        val down = downloadKbps.coerceIn(0, 1_000_000)
+        val up = uploadKbps.coerceIn(0, 1_000_000)
+        engine.setTorrentRateLimits(id, down * 1024, up * 1024)
+        updateRecord(id) {
+            it.copy(downloadLimitKbps = down, uploadLimitKbps = up)
+        }
+        schedulePersist()
+    }
+
+    private fun startSeedLimitMonitor(id: String, sizeBytes: Long) {
+        val ratioLimit = settings.current.seedRatioLimit
+        val minutesLimit = settings.current.seedTimeLimitMinutes
+        if (ratioLimit <= 0f && minutesLimit <= 0) return
+        seedJobs[id]?.cancel()
+        val startedAt = System.currentTimeMillis()
+        seedJobs[id] = scope.launch {
+            while (isActive) {
+                delay(15_000)
+                val detail = engine.details(id) ?: break
+                val ratio = if (sizeBytes > 0) {
+                    detail.uploadedBytes.toDouble() / sizeBytes
+                } else {
+                    0.0
+                }
+                val minutes = (System.currentTimeMillis() - startedAt) / 60_000
+                val ratioReached = settings.current.seedRatioLimit > 0f &&
+                    ratio >= settings.current.seedRatioLimit
+                val timeReached = settings.current.seedTimeLimitMinutes > 0 &&
+                    minutes >= settings.current.seedTimeLimitMinutes
+                if (ratioReached || timeReached) {
+                    engine.remove(id)
+                    seedJobs.remove(id)
+                    _notices.tryEmit("Seeding limit reached: ${detail.name}")
+                    break
+                }
+            }
+        }
     }
 
     suspend fun exportToFolder(id: String): Boolean = withContext(Dispatchers.IO) {
@@ -798,6 +925,18 @@ class DownloadRepository(
 
     private fun startDirect(record: DownloadRecord, target: File) {
         if (directJobs[record.id]?.isActive == true) return
+        val denied = TransferPolicy.denyReason(
+            context,
+            settings.current.wifiOnly,
+            settings.current.chargingOnly,
+        )
+        if (denied != null) {
+            updateRecord(record.id) {
+                it.copy(status = DownloadStatus.QUEUED, error = denied, speed = 0)
+            }
+            ensureService()
+            return
+        }
         if (record.directUrl.isBlank()) {
             updateRecord(record.id) {
                 it.copy(status = DownloadStatus.FAILED, error = "The debrid link is empty.")
@@ -955,6 +1094,14 @@ class DownloadRepository(
     }
 
     private fun promote() {
+        if (TransferPolicy.denyReason(
+                context,
+                settings.current.wifiOnly,
+                settings.current.chargingOnly,
+            ) != null
+        ) {
+            return
+        }
         val max = settings.current.maxDownloads
         val cap = if (max <= 0) Int.MAX_VALUE else max
         val toStart = LinkedHashSet<String>()
@@ -1052,7 +1199,12 @@ class DownloadRepository(
                     (listOf(history) + current.filterNot { it.id == history.id }).take(HISTORY_MAX)
                 }
                 _downloads.update { list -> list.filterNot { it.id == event.id } }
-                if (!settings.current.keepSeeding) engine.remove(event.id)
+                if (!settings.current.keepSeeding) {
+                    seedJobs.remove(event.id)?.cancel()
+                    engine.remove(event.id)
+                } else {
+                    startSeedLimitMonitor(event.id, record.totalBytes)
+                }
                 scope.launch { stateStore.saveHistory(_history.value) }
                 schedulePersist()
                 _notices.tryEmit("Downloaded: ${record.name}")
