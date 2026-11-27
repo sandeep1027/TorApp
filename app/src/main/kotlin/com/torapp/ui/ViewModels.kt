@@ -266,6 +266,7 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
     fun setTorboxToken(value: String) = store.update { it.copy(torboxToken = value.trim()) }
     fun setRealDebridToken(value: String) = store.update { it.copy(realDebridToken = value.trim()) }
     fun setDebridEnabled(value: Boolean) = store.update { it.copy(debridEnabled = value) }
+    fun setExportTree(value: String) = store.update { it.copy(exportTreeUri = value) }
 }
 
 data class TorrentDetailsUiState(

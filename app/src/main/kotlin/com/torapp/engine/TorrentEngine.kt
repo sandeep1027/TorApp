@@ -1,5 +1,6 @@
 package com.torapp.engine
 
+import java.io.File
 import kotlinx.coroutines.flow.SharedFlow
 
 sealed interface TorrentEvent {
@@ -97,6 +98,9 @@ interface TorrentEngine {
     fun start()
 
     fun add(id: String, magnet: String, saveDir: String, sequential: Boolean)
+
+    /** Add an imported .torrent file; the id is its info hash. */
+    fun addTorrent(id: String, torrentFile: File, saveDir: String, sequential: Boolean)
 
     fun pause(id: String)
 

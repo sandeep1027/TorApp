@@ -1,0 +1,116 @@
+package com.torapp.data
+
+import com.torapp.BuildConfig
+import com.torapp.core.net.HttpFetcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class UpdateInfo(
+    val currentVersion: String,
+    val latestVersion: String,
+    val latestCommit: String,
+    val commitMessage: String,
+    val changelog: List<String>,
+    val releaseUrl: String,
+    val downloadUrl: String,
+    val updateAvailable: Boolean,
+)
+
+/**
+ * Lightweight GitHub update check. It compares the latest main commit with the
+ * SHA embedded at build time and the latest release tag with the installed
+ * version. A failure is silent; the app must still launch offline.
+ */
+class UpdateChecker(private val fetcher: HttpFetcher) {
+    suspend fun check(
+        currentVersion: String = BuildConfig.VERSION_NAME,
+        currentCommit: String = BuildConfig.GIT_COMMIT,
+    ): UpdateInfo? = withContext(Dispatchers.IO) {
+        val headers = mapOf(
+            "Accept" to "application/vnd.github+json",
+            "User-Agent" to "TorApp",
+        )
+        val commitsResponse = runCatching { fetcher.get(COMMITS_URL, headers) }.getOrNull()
+            ?: return@withContext null
+        if (commitsResponse.status !in 200..299) return@withContext null
+        val commits = runCatching { JSONArray(commitsResponse.body) }.getOrNull()
+            ?: return@withContext null
+        if (commits.length() == 0) return@withContext null
+
+        val latest = commits.optJSONObject(0) ?: return@withContext null
+        val latestCommit = latest.optString("sha")
+        val commitObject = latest.optJSONObject("commit")
+        val commitMessage = commitObject
+            ?.optString("message")
+            ?.lineSequence()
+            ?.firstOrNull()
+            ?.trim()
+            .orEmpty()
+        val changelog = (0 until minOf(commits.length(), 6)).mapNotNull { index ->
+            commits.optJSONObject(index)
+                ?.optJSONObject("commit")
+                ?.optString("message")
+                ?.lineSequence()
+                ?.firstOrNull()
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+        }
+
+        val releaseResponse = runCatching { fetcher.get(RELEASE_URL, headers) }.getOrNull()
+        val release = releaseResponse
+            ?.takeIf { it.status in 200..299 }
+            ?.let { runCatching { JSONObject(it.body) }.getOrNull() }
+        val latestVersion = release?.optString("tag_name")?.removePrefix("v").orEmpty()
+        val releaseUrl = release?.optString("html_url")
+            ?.takeIf { it.isNotBlank() }
+            ?: RELEASES_PAGE
+        val downloadUrl = release
+            ?.optJSONArray("assets")
+            ?.let { assets ->
+                (0 until assets.length())
+                    .mapNotNull { assets.optJSONObject(it) }
+                    .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
+                    ?.optString("browser_download_url")
+                    ?.takeIf { it.isNotBlank() }
+            }
+            ?: releaseUrl
+
+        val versionNewer = latestVersion.isNotBlank() &&
+            compareVersions(latestVersion, currentVersion) > 0
+        val commitNewer = currentCommit.isNotBlank() &&
+            !currentCommit.equals("unknown", ignoreCase = true) &&
+            latestCommit.isNotBlank() &&
+            !latestCommit.startsWith(currentCommit.take(8), ignoreCase = true)
+
+        UpdateInfo(
+            currentVersion = currentVersion,
+            latestVersion = latestVersion,
+            latestCommit = latestCommit,
+            commitMessage = commitMessage,
+            changelog = changelog,
+            releaseUrl = releaseUrl,
+            downloadUrl = downloadUrl,
+            updateAvailable = versionNewer || commitNewer,
+        )
+    }
+
+    private fun compareVersions(a: String, b: String): Int {
+        val left = a.split('.').map { it.toIntOrNull() ?: 0 }
+        val right = b.split('.').map { it.toIntOrNull() ?: 0 }
+        for (index in 0 until maxOf(left.size, right.size)) {
+            val l = left.getOrElse(index) { 0 }
+            val r = right.getOrElse(index) { 0 }
+            if (l != r) return l.compareTo(r)
+        }
+        return 0
+    }
+
+    private companion object {
+        const val REPO = "sandeep1027/TorApp"
+        const val COMMITS_URL = "https://api.github.com/repos/$REPO/commits?sha=main&per_page=8"
+        const val RELEASE_URL = "https://api.github.com/repos/$REPO/releases/latest"
+        const val RELEASES_PAGE = "https://github.com/$REPO/releases/latest"
+    }
+}

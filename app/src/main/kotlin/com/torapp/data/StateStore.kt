@@ -19,6 +19,8 @@ data class DownloadRecord(
     val id: String,
     val name: String,
     val magnet: String,
+    /** Absolute path to an imported .torrent file, or null for a magnet. */
+    val torrentFile: String? = null,
     val source: String? = null,
     val dir: String,
     val status: DownloadStatus = DownloadStatus.DOWNLOADING,

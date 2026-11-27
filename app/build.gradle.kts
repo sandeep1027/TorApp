@@ -18,6 +18,11 @@ val releaseSigning = Properties().apply {
     }
 }
 val hasReleaseSigning = releaseSigning.getProperty("storeFile") != null
+val gitCommit = runCatching {
+    project.providers.exec {
+        commandLine("git", "rev-parse", "--short=8", "HEAD")
+    }.standardOutput.asText.get().trim()
+}.getOrDefault("unknown")
 
 android {
     namespace = "com.torapp"
@@ -27,8 +32,9 @@ android {
         applicationId = "com.torapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
 
         vectorDrawables {
             useSupportLibrary = true

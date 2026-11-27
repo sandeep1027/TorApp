@@ -5,6 +5,7 @@ import com.torapp.data.DebridRepository
 import com.torapp.data.DownloadRepository
 import com.torapp.data.OkHttpHttpFetcher
 import com.torapp.data.SettingsStore
+import com.torapp.data.UpdateChecker
 import com.torapp.engine.LibtorrentEngine
 import com.torapp.engine.TorrentEngine
 import com.torapp.core.net.RetryingHttpFetcher
@@ -21,6 +22,7 @@ class AppContainer(context: Context) {
     val engine: TorrentEngine = LibtorrentEngine()
     val repository = DownloadRepository(appContext, settings, engine)
     val debrid = DebridRepository(fetcher, settings)
+    val updateChecker = UpdateChecker(fetcher)
     val streamServer = com.torapp.stream.StreamServer(appContext, repository)
 
     fun start() {

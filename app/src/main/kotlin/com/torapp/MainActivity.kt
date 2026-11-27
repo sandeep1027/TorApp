@@ -1,12 +1,16 @@
 package com.torapp
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
 import com.torapp.ui.TorAppRoot
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,11 +39,25 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * A magnet opened from a browser, or pasted through Android's share sheet,
-     * goes straight into the queue. A .torrent content URI is not handled yet;
-     * the toast says so rather than silently doing nothing.
+     * Magnets from browsers/share sheets and imported .torrent content URIs
+     * both go straight into the queue.
      */
     private fun handleIntent(intent: Intent?) {
+        val container = (application as TorApp).container
+        val torrentUri = torrentUriFrom(intent)
+        if (torrentUri != null) {
+            val displayName = displayName(torrentUri)
+            lifecycleScope.launch {
+                val ok = container.repository.importTorrent(torrentUri, displayName)
+                Toast.makeText(
+                    this@MainActivity,
+                    if (ok) "Torrent added" else "Could not read .torrent file",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            return
+        }
+
         val raw = when {
             intent?.data?.scheme == "magnet" -> intent.data?.toString()
             intent?.action == Intent.ACTION_SEND ->
@@ -51,9 +69,38 @@ class MainActivity : ComponentActivity() {
         val magnet = Regex("magnet:\\?xt=urn:btih:[^\\s\"'<>]+", RegexOption.IGNORE_CASE)
             .find(raw)?.value
             ?: raw
-        val container = (application as TorApp).container
         if (!container.repository.addMagnet(magnet)) {
             Toast.makeText(this, "No magnet or info hash found", Toast.LENGTH_SHORT).show()
         }
     }
+
+    private fun torrentUriFrom(intent: Intent?): Uri? {
+        if (intent == null) return null
+        val data = intent.data
+        val mime = intent.type
+        val isTorrentMime = mime == "application/x-bittorrent"
+        val path = data?.path ?: data?.lastPathSegment
+        val isTorrentPath = path?.endsWith(".torrent", ignoreCase = true) == true
+        return when {
+            intent.action == Intent.ACTION_VIEW && data != null &&
+                (isTorrentMime || isTorrentPath) -> data
+            intent.action == Intent.ACTION_SEND && isTorrentMime -> {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+            }
+            else -> null
+        }
+    }
+
+    private fun displayName(uri: Uri): String? = runCatching {
+        contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
 }

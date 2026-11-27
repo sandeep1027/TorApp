@@ -23,6 +23,8 @@ data class AppSettings(
     val debridEnabled: Boolean = false,
     val torboxToken: String = "",
     val realDebridToken: String = "",
+    /** Persisted SAF tree URI for exporting completed files. */
+    val exportTreeUri: String = "",
 )
 
 class SettingsStore(context: Context) {
@@ -33,6 +35,16 @@ class SettingsStore(context: Context) {
 
     private val _disclaimerAccepted = MutableStateFlow(prefs.getBoolean(KEY_DISCLAIMER, false))
     val disclaimerAccepted: StateFlow<Boolean> = _disclaimerAccepted.asStateFlow()
+
+    private val _dismissedUpdate = MutableStateFlow(
+        prefs.getString(KEY_DISMISSED_UPDATE, "").orEmpty(),
+    )
+    val dismissedUpdate: StateFlow<String> = _dismissedUpdate.asStateFlow()
+
+    fun dismissUpdate(commit: String) {
+        prefs.edit().putString(KEY_DISMISSED_UPDATE, commit).apply()
+        _dismissedUpdate.value = commit
+    }
 
     val current: AppSettings get() = _settings.value
 
@@ -83,6 +95,7 @@ class SettingsStore(context: Context) {
             debridEnabled = prefs.getBoolean(KEY_DEBRID_ENABLED, false),
             torboxToken = prefs.getString(KEY_TORBOX_TOKEN, "").orEmpty(),
             realDebridToken = prefs.getString(KEY_REAL_DEBRID_TOKEN, "").orEmpty(),
+            exportTreeUri = prefs.getString(KEY_EXPORT_TREE, "").orEmpty(),
         )
     }
 
@@ -99,6 +112,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_DEBRID_ENABLED, settings.debridEnabled)
             .putString(KEY_TORBOX_TOKEN, settings.torboxToken)
             .putString(KEY_REAL_DEBRID_TOKEN, settings.realDebridToken)
+            .putString(KEY_EXPORT_TREE, settings.exportTreeUri)
             .apply()
     }
 
@@ -111,10 +125,12 @@ class SettingsStore(context: Context) {
         const val KEY_HIDE_DEAD = "hide_dead"
         const val KEY_TRACKERS = "extra_trackers"
         const val KEY_DISCLAIMER = "disclaimer_accepted"
+        const val KEY_DISMISSED_UPDATE = "dismissed_update"
         const val KEY_PLAYER = "player_preference"
         const val KEY_DEBRID_ENABLED = "debrid_enabled"
         const val KEY_TORBOX_TOKEN = "torbox_token"
         const val KEY_REAL_DEBRID_TOKEN = "real_debrid_token"
+        const val KEY_EXPORT_TREE = "export_tree"
     }
 }
 

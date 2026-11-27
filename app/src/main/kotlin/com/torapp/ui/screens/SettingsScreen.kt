@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,6 +58,20 @@ fun SettingsScreen(
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val exportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            viewModel.setExportTree(uri.toString())
+            onNotice("Export folder selected")
+        }
+    }
     var trackerText by remember(settings.trackers) {
         mutableStateOf(settings.trackers.joinToString(", "))
     }
@@ -293,6 +309,32 @@ fun SettingsScreen(
                             onNotice("Download folder reset")
                         },
                     ) { Text("Reset") }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    text = "Export folder",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = settings.exportTreeUri.ifBlank { "Not selected" },
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "Downloads stay in the app folder. Completed files can be copied to this SAF folder from Library.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { exportPicker.launch(null) }) {
+                        Text("Choose folder")
+                    }
+                    if (settings.exportTreeUri.isNotBlank()) {
+                        TextButton(onClick = { viewModel.setExportTree("") }) {
+                            Text("Clear")
+                        }
+                    }
                 }
             }
         }

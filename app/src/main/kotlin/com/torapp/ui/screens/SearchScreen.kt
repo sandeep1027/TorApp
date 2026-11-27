@@ -24,11 +24,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.People
@@ -116,11 +120,15 @@ fun SearchScreen(
     onDebridStream: (DebridResolution) -> Unit,
     onDebridDownload: (DebridResolution, String) -> Unit,
     onOpenSettings: () -> Unit,
+    onImportTorrent: (Uri) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val results = remember(state) { viewModel.visibleResults(state) }
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
+    val torrentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(onImportTorrent)
+    }
     var selected by remember { mutableStateOf<TorrentResult?>(null) }
     var debridResult by remember { mutableStateOf<TorrentResult?>(null) }
     var showFilter by remember { mutableStateOf(false) }
@@ -160,6 +168,15 @@ fun SearchScreen(
                     title = "TorApp",
                     subtitle = "Curated torrents, on your device",
                     actions = {
+                        IconButton(
+                            onClick = {
+                                torrentPicker.launch(
+                                    arrayOf("application/x-bittorrent", "application/octet-stream"),
+                                )
+                            },
+                        ) {
+                            Icon(Icons.Rounded.FileOpen, contentDescription = "Import .torrent file")
+                        }
                         IconButton(onClick = pasteMagnet) {
                             Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste magnet")
                         }

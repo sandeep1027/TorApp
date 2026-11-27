@@ -1,6 +1,14 @@
 package com.torapp.data
 
+import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.webkit.MimeTypeMap
+import androidx.annotation.RequiresApi
+import androidx.documentfile.provider.DocumentFile
 import com.torapp.engine.FilePriority
 import com.torapp.engine.TorrentDetail
 import com.torapp.engine.TorrentEngine
@@ -13,6 +21,7 @@ import com.torapp.core.debrid.DebridProvider
 import com.torapp.core.debrid.DebridResolution
 import com.torapp.core.magnet.parseInput
 import com.torapp.core.net.percentEncode
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -40,6 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.libtorrent4j.TorrentInfo
 
 class DownloadRepository(
     private val context: Context,
@@ -48,6 +58,7 @@ class DownloadRepository(
     private val stateStore: StateStore = StateStore(context.filesDir),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val torrentDir = File(context.filesDir, "state/torrents").apply { mkdirs() }
     private val _downloads = MutableStateFlow<List<DownloadRecord>>(emptyList())
     val downloads: StateFlow<List<DownloadRecord>> = _downloads.asStateFlow()
 
@@ -133,6 +144,45 @@ class DownloadRepository(
     }
 
     /**
+     * Read a .torrent content URI, persist it under files/state/torrents, and
+     * queue it. The record keeps the file path so it resumes after a restart.
+     */
+    suspend fun importTorrent(uri: Uri, displayName: String? = null): Boolean = withContext(Dispatchers.IO) {
+        val bytes = readTorrentBytes(uri) ?: return@withContext false
+        val temp = File(torrentDir, "incoming-${System.nanoTime()}.torrent")
+        runCatching {
+            temp.writeBytes(bytes)
+            val info = TorrentInfo(temp)
+            val id = info.infoHash().toHex()
+            val stored = File(torrentDir, "$id.torrent")
+            if (stored.exists()) {
+                temp.delete()
+            } else if (!temp.renameTo(stored)) {
+                temp.copyTo(stored, overwrite = true)
+                temp.delete()
+            }
+            val name = displayName
+                ?.substringAfterLast('/')
+                ?.removeSuffix(".torrent")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: info.name()
+            add(
+                id = id,
+                name = name,
+                magnet = "torrent:${stored.name}",
+                source = null,
+                torrentFile = stored.absolutePath,
+            )
+            true
+        }.getOrElse {
+            temp.delete()
+            _notices.tryEmit("Could not read .torrent file")
+            false
+        }
+    }
+
+    /**
      * Start a direct HTTP download after a manual debrid resolution. The
      * record uses the same Downloads/Library surfaces as a torrent.
      */
@@ -173,6 +223,7 @@ class DownloadRepository(
         magnet: String,
         source: String?,
         sizeBytes: Long = 0,
+        torrentFile: String? = null,
     ) {
         val existing = _downloads.value.firstOrNull { it.id == id }
         if (existing != null) {
@@ -187,6 +238,7 @@ class DownloadRepository(
             id = id,
             name = name,
             magnet = magnet,
+            torrentFile = torrentFile,
             source = source,
             dir = dir,
             status = if (start) DownloadStatus.DOWNLOADING else DownloadStatus.QUEUED,
@@ -510,14 +562,24 @@ class DownloadRepository(
     private fun startEngine(record: DownloadRecord) {
         runCatching {
             val extra = (settings.current.trackers + record.trackers).distinct()
-            engine.add(
-                record.id,
-                withExtraTrackers(record.magnet, extra),
-                record.dir,
-                settings.current.sequentialDownload,
-            )
-            if (record.trackers.isNotEmpty()) {
-                engine.replaceTrackers(record.id, record.trackers)
+            if (record.torrentFile != null) {
+                engine.addTorrent(
+                    record.id,
+                    File(record.torrentFile),
+                    record.dir,
+                    settings.current.sequentialDownload,
+                )
+                if (extra.isNotEmpty()) engine.replaceTrackers(record.id, extra)
+            } else {
+                engine.add(
+                    record.id,
+                    withExtraTrackers(record.magnet, extra),
+                    record.dir,
+                    settings.current.sequentialDownload,
+                )
+                if (record.trackers.isNotEmpty()) {
+                    engine.replaceTrackers(record.id, record.trackers)
+                }
             }
         }.onFailure { error ->
             updateRecord(record.id) {
@@ -530,6 +592,106 @@ class DownloadRepository(
             }
         }
         ensureService()
+    }
+
+    suspend fun exportToFolder(id: String): Boolean = withContext(Dispatchers.IO) {
+        val record = _history.value.firstOrNull { it.id == id } ?: return@withContext false
+        val tree = settings.current.exportTreeUri.takeIf { it.isNotBlank() }
+            ?: return@withContext false
+        val root = DocumentFile.fromTreeUri(context, Uri.parse(tree))
+            ?: return@withContext false
+        val files = exportableFiles(record)
+        if (files.isEmpty()) return@withContext false
+        val folder = root.findFile(safeFolderName(record.name))?.takeIf { it.isDirectory }
+            ?: root.createDirectory(safeFolderName(record.name))
+            ?: return@withContext false
+        files.forEach { file ->
+            val document = folder.findFile(file.name)
+                ?: folder.createFile(mimeOf(file.name), file.name)
+                ?: return@withContext false
+            val output = context.contentResolver.openOutputStream(document.uri)
+                ?: return@withContext false
+            output.use { target -> file.inputStream().use { source -> source.copyTo(target) } }
+        }
+        true
+    }
+
+    suspend fun exportToDownloads(id: String): Boolean = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@withContext false
+        val record = _history.value.firstOrNull { it.id == id } ?: return@withContext false
+        val files = exportableFiles(record)
+        if (files.isEmpty()) return@withContext false
+        exportToDownloadsQ(files)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun exportToDownloadsQ(files: List<File>): Boolean {
+        files.forEach { file ->
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(file.name))
+                put(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/TorApp",
+                )
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                values,
+            ) ?: return false
+            try {
+                val output = context.contentResolver.openOutputStream(uri)
+                    ?: error("Could not open MediaStore destination")
+                output.use { target ->
+                    file.inputStream().use { source -> source.copyTo(target) }
+                }
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                context.contentResolver.update(uri, values, null, null)
+            } catch (_: Exception) {
+                context.contentResolver.delete(uri, null, null)
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun exportableFiles(record: HistoryRecord): List<File> {
+        val media = resolveMediaFiles(record)
+        if (media.isNotEmpty()) return media
+        val root = File(record.dir)
+        return record.filePaths
+            .map { File(root, it) }
+            .filter { it.isFile }
+    }
+
+    private fun safeFolderName(name: String): String = name
+        .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        .take(80)
+        .ifBlank { "TorApp" }
+
+    private fun mimeOf(name: String): String {
+        val extension = name.substringAfterLast('.', "").lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+            ?: "application/octet-stream"
+    }
+
+    private fun readTorrentBytes(uri: Uri): ByteArray? {
+        val input = context.contentResolver.openInputStream(uri) ?: return null
+        return input.use { stream ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            var total = 0
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > 20 * 1024 * 1024) return null
+                output.write(buffer, 0, read)
+            }
+            output.toByteArray()
+        }
     }
 
     private fun startDirect(record: DownloadRecord, target: File) {

@@ -12,6 +12,7 @@ import org.libtorrent4j.SessionManager
 import org.libtorrent4j.Sha1Hash
 import org.libtorrent4j.TorrentFlags
 import org.libtorrent4j.TorrentHandle
+import org.libtorrent4j.TorrentInfo
 import org.libtorrent4j.alerts.Alert
 import org.libtorrent4j.alerts.FileErrorAlert
 import org.libtorrent4j.alerts.MetadataReceivedAlert
@@ -80,6 +81,18 @@ class LibtorrentEngine : TorrentEngine {
             torrent_flags_t()
         }
         manager.download(magnet, dir, flags)
+    }
+
+    override fun addTorrent(id: String, torrentFile: File, saveDir: String, sequential: Boolean) {
+        val manager = requireSession()
+        val dir = File(saveDir).apply { mkdirs() }
+        if (find(manager, id) != null) return
+        val info = TorrentInfo(torrentFile)
+        manager.download(info, dir)
+        val handle = find(manager, id) ?: return
+        if (sequential) {
+            handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD, TorrentFlags.SEQUENTIAL_DOWNLOAD)
+        }
     }
 
     override fun pause(id: String) {

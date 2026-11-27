@@ -1,12 +1,15 @@
 package com.torapp.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
@@ -29,11 +32,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -48,6 +54,7 @@ import com.torapp.TorApp
 import com.torapp.data.DownloadStatus
 import com.torapp.data.PlayerPreference
 import com.torapp.data.ThemeMode
+import com.torapp.data.UpdateInfo
 import com.torapp.stream.JustPlayer
 import com.torapp.stream.StreamService
 import com.torapp.ui.screens.DownloadsScreen
@@ -80,6 +87,14 @@ fun TorAppRoot() {
     }
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     val disclaimerAccepted by container.settings.disclaimerAccepted.collectAsStateWithLifecycle()
+    val dismissedUpdate by container.settings.dismissedUpdate.collectAsStateWithLifecycle()
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    LaunchedEffect(Unit) {
+        val info = runCatching { container.updateChecker.check() }.getOrNull()
+        if (info?.updateAvailable == true && info.latestCommit != dismissedUpdate) {
+            updateInfo = info
+        }
+    }
     val darkTheme = when (settings.theme) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.DARK -> true
@@ -254,6 +269,14 @@ fun TorAppRoot() {
                             navController.navigate("downloads")
                         },
                         onOpenSettings = { navController.navigate("settings") },
+                        onImportTorrent = { uri ->
+                            scope.launch {
+                                val ok = container.repository.importTorrent(uri)
+                                snackbarHostState.showSnackbar(
+                                    if (ok) "Torrent added" else "Could not import .torrent",
+                                )
+                            }
+                        },
                     )
                 }
                 composable("downloads") {
@@ -271,6 +294,22 @@ fun TorAppRoot() {
                         onDetails = { navController.navigate("torrent/$it") },
                         onNotice = { message ->
                             scope.launch { snackbarHostState.showSnackbar(message) }
+                        },
+                        onExportFolder = { id ->
+                            scope.launch {
+                                val ok = container.repository.exportToFolder(id)
+                                snackbarHostState.showSnackbar(
+                                    if (ok) "Exported to folder" else "Choose an export folder in Settings",
+                                )
+                            }
+                        },
+                        onExportDownloads = { id ->
+                            scope.launch {
+                                val ok = container.repository.exportToDownloads(id)
+                                snackbarHostState.showSnackbar(
+                                    if (ok) "Saved to Downloads/TorApp" else "Export failed",
+                                )
+                            }
                         },
                     )
                 }
@@ -362,6 +401,57 @@ fun TorAppRoot() {
                     TextButton(onClick = { container.settings.acceptDisclaimer() }) {
                         Text("I understand")
                     }
+                },
+            )
+        }
+
+        updateInfo?.let { info ->
+            AlertDialog(
+                onDismissRequest = {
+                    container.settings.dismissUpdate(info.latestCommit)
+                    updateInfo = null
+                },
+                title = { Text("Update available") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "Installed ${info.currentVersion} → " +
+                                if (info.latestVersion.isNotBlank()) {
+                                    "latest ${info.latestVersion}"
+                                } else {
+                                    "new changes on main"
+                                },
+                        )
+                        if (info.changelog.isNotEmpty()) {
+                            Text(
+                                "Changelog",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            info.changelog.take(5).forEach { line ->
+                                Text(
+                                    "• $line",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl)),
+                            )
+                        }
+                        container.settings.dismissUpdate(info.latestCommit)
+                        updateInfo = null
+                    }) { Text("Download") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        container.settings.dismissUpdate(info.latestCommit)
+                        updateInfo = null
+                    }) { Text("Later") }
                 },
             )
         }

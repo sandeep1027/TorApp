@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -72,6 +74,8 @@ fun LibraryScreen(
     onStream: (String) -> Unit,
     onDetails: (String) -> Unit,
     onNotice: (String) -> Unit,
+    onExportFolder: (String) -> Unit,
+    onExportDownloads: (String) -> Unit,
 ) {
     val history by viewModel.history.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -114,6 +118,8 @@ fun LibraryScreen(
                         },
                         onStream = { onStream(record.id) },
                         onDetails = { onDetails(record.id) },
+                        onExportFolder = { onExportFolder(record.id) },
+                        onExportDownloads = { onExportDownloads(record.id) },
                         onShare = { shareText(context, record.magnet) },
                         onDelete = {
                             pendingDelete = record
@@ -174,6 +180,8 @@ private fun LibraryCard(
     onCopy: () -> Unit,
     onStream: () -> Unit,
     onDetails: () -> Unit,
+    onExportFolder: () -> Unit,
+    onExportDownloads: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -268,6 +276,24 @@ private fun LibraryCard(
                             },
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text("Export to folder") },
+                        leadingIcon = { Icon(Icons.Rounded.Folder, null) },
+                        enabled = media.isNotEmpty(),
+                        onClick = {
+                            menu = false
+                            onExportFolder()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Export to Downloads") },
+                        leadingIcon = { Icon(Icons.Rounded.Download, null) },
+                        enabled = media.isNotEmpty(),
+                        onClick = {
+                            menu = false
+                            onExportDownloads()
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text("Copy magnet") },
                         leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },

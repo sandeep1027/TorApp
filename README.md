@@ -28,6 +28,7 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - Sort cycle (size / seeders / source / added), alive-only filter, text filter
 - Result detail sheet with hash, magnet, size, health, copy, download
 - Magnet paste from the clipboard, and `magnet:` share/VIEW intents
+- **Local `.torrent` import** from a content URI (share/VIEW or the in-app file picker); imported torrent files are persisted and resume after restart
 - Native downloads through libtorrent4j: DHT, trackers, magnets, sequential mode
 - Concurrent-download cap with queued promotion
 - Pause, resume, retry, cancel; progress, speed, peers, ETA
@@ -39,9 +40,11 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - **Local HTTP stream server** on `127.0.0.1` with Range support, a per-run path token, and a foreground Streaming service
 - **Progressive playback**: verified in the built-in Media3 player while a torrent is still downloading; active streams stay in TorApp, completed files can use Just Player
 - **Torrent details**: Status, Files, Trackers and Peers tabs with a one-second live refresh
+- **SAF export folder + MediaStore**: choose a persistable folder in Settings; export completed files from Library to that folder or to `Downloads/TorApp`
+- **In-app update check**: reads the latest GitHub `main` commits and release, shows a changelog dialog with a Download button
 - **Tracker editing**: one announce URL per line, replace + force reannounce; per-file Normal/High/Skip priorities persist across restart
 - **TorBox / Real-Debrid (optional, off by default)**: enable it in Settings, add a provider token, then choose Debrid from a search result
-- Settings: theme, concurrency, sequential download, keep seeding, download folder, extra trackers, preferred player, debrid tokens
+- Settings: theme, concurrency, sequential download, keep seeding, download folder, SAF export folder, extra trackers, preferred player, debrid tokens
 - First-launch legal disclaimer, and a source/health status row
 
 ### Emulator smoke test
@@ -79,13 +82,10 @@ Remaining emulator caveats:
 
 ### Not yet
 
-- Importing a local `.torrent` file (content URI). Magnets and info hashes are supported.
-- SAF folder selection / MediaStore export. Files land in the app-specific external downloads folder.
 - A dedicated seeding manager. The “Keep seeding” setting keeps the libtorrent handle alive after completion, but there is no seed list UI yet.
 - **Progressive playback is verified in built-in Media3 while a torrent downloads.** TorApp serves a full 200 response for no-Range requests, uses libtorrent `QUERY_PIECES` for real piece availability, and waits per 256 KiB range. Just Player mishandles the long-lived partial response, so active streams intentionally use the built-in player; completed files can still use Just Player.
 - PiP video content on the emulator: PiP mode activates, but the emulator shows the app placeholder instead of the video frame. The player now uses a `TextureView`; verify on physical hardware.
 - Just Player stream handoff forces a fresh task (`CLEAR_TASK`) per request. Switching streams in a running Just Player instance was unreliable on the emulator.
-- Subtitle track selection (ExoPlayer's default subtitle handling still applies).
 - Debrid links are temporary. A restored in-progress debrid download reuses the stored direct URL; if the provider has expired it, the download fails and needs a new resolve. There is no re-resolve-on-retry flow yet.
 - Only the largest video file is selected from a debrid torrent; no multi-file selection or cached-only mode yet.
 - No live provider smoke test was run without credentials. The client request/parse paths are covered by unit tests, and tokens are stored in local `SharedPreferences` rather than encrypted storage.
