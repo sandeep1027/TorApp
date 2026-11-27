@@ -5,6 +5,7 @@ import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.SystemClock
@@ -15,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -85,11 +87,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -112,6 +123,8 @@ import androidx.media3.ui.PlayerView
 import com.torapp.R
 import com.torapp.TorApp
 import com.torapp.data.resolveMediaFiles
+import com.torapp.player.OffsetRenderersFactory
+import com.torapp.player.SubtitleOffsetState
 import com.torapp.stream.StreamService
 import com.torapp.ui.components.EmptyState
 import java.io.File
@@ -197,8 +210,18 @@ fun PlayerScreen(
             playerPrefs.getInt("subtitle_edge", CaptionStyleCompat.EDGE_TYPE_NONE),
         )
     }
+    var subtitleOffsetMs by remember {
+        mutableIntStateOf(playerPrefs.getInt("subtitle_offset_ms", 0))
+    }
+    val subtitleOffsetState = remember {
+        SubtitleOffsetState().apply { setMillis(subtitleOffsetMs) }
+    }
     var nextCountdown by remember { mutableStateOf<Int?>(null) }
     var countdownJob by remember { mutableStateOf<Job?>(null) }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
     var audioOnly by remember { mutableStateOf(false) }
     var sleepMenu by remember { mutableStateOf(false) }
     var sleepUntil by remember { mutableStateOf<Long?>(null) }
@@ -255,7 +278,12 @@ fun PlayerScreen(
         if (stream) StreamService.start(context)
     }
 
-    val player = remember { ExoPlayer.Builder(context).build() }
+    val player = remember {
+        ExoPlayer.Builder(
+            context,
+            OffsetRenderersFactory(context) { subtitleOffsetState.micros() },
+        ).build()
+    }
     val exoPlayer = player
     val playerScope = rememberCoroutineScope()
     player.pauseAtEndOfMediaItems = true
@@ -467,9 +495,13 @@ fun PlayerScreen(
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
         val originalBrightness = window?.attributes?.screenBrightness ?: -1f
+        val originalOrientation = activity?.requestedOrientation
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose {
             controller?.show(WindowInsetsCompat.Type.systemBars())
             window?.let { it.attributes = it.attributes.apply { screenBrightness = originalBrightness } }
+            activity?.requestedOrientation =
+                originalOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
@@ -485,7 +517,33 @@ fun PlayerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Color.Black)
+            .focusRequester(focusRequester)
+            .focusable()
+            .semantics { contentDescription = "Video player" }
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (event.key) {
+                    Key.DirectionCenter, Key.Enter, Key.MediaPlayPause -> {
+                        if (player.isPlaying) player.pause() else player.play()
+                        controlsVisible = true
+                        true
+                    }
+                    Key.DirectionLeft -> {
+                        player.seekBy(-10_000L)
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        player.seekBy(10_000L)
+                        true
+                    }
+                    Key.DirectionUp, Key.DirectionDown -> {
+                        controlsVisible = true
+                        true
+                    }
+                    else -> false
+                }
+            },
     ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -1057,6 +1115,13 @@ fun PlayerScreen(
                 subtitleEdge = value
                 playerPrefs.edit().putInt("subtitle_edge", value).apply()
             },
+            subtitleOffsetMs = subtitleOffsetMs,
+            onSubtitleOffset = { value ->
+                subtitleOffsetMs = value
+                subtitleOffsetState.setMillis(value)
+                playerPrefs.edit().putInt("subtitle_offset_ms", value).apply()
+                player.seekTo(player.currentPosition)
+            },
         )
     }
 }
@@ -1077,6 +1142,8 @@ private fun TracksSheet(
     onSubtitleColor: (Int) -> Unit,
     subtitleEdge: Int,
     onSubtitleEdge: (Int) -> Unit,
+    subtitleOffsetMs: Int,
+    onSubtitleOffset: (Int) -> Unit,
 ) {
     val textChoices = trackChoices(tracks, C.TRACK_TYPE_TEXT)
     val audioChoices = trackChoices(tracks, C.TRACK_TYPE_AUDIO)
@@ -1176,6 +1243,29 @@ private fun TracksSheet(
                         )
                     }
                 }
+            }
+            item {
+                Text(
+                    text = "Subtitle offset",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+                Text(
+                    text = buildString {
+                        if (subtitleOffsetMs >= 0) append("+")
+                        append(String.format(java.util.Locale.US, "%.1f", subtitleOffsetMs / 1000.0))
+                        append(" s")
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                Slider(
+                    value = subtitleOffsetMs / 1000f,
+                    onValueChange = { onSubtitleOffset((it * 1000).toInt()) },
+                    valueRange = -5f..5f,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
             }
             item { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
             if (tracks == null) {

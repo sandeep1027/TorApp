@@ -37,7 +37,8 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - Persistent queue and history; interrupted downloads resume on next launch
 - Library with media detection, built-in ExoPlayer playback, multi-file playlists, PiP
 - **External player picker** for completed files: choose any installed video player, or ask every time; built-in Media3 is the default
-- **Built-in Media3 player**: custom controls, seek/brightness/volume gestures, external subtitle files, subtitle size/background/colour/edge, subtitle/audio/video track picker, sleep timer, audio-only, playback speed, resize modes, auto-play-next countdown with cancel, remembered speed/resize and PiP
+- **Built-in Media3 player**: custom controls, seek/brightness/volume gestures, external subtitle files, subtitle size/background/colour/edge, subtitle timing offset for embedded and sidecar tracks, subtitle/audio/video track picker, sleep timer, audio-only, playback speed, resize modes, auto-play-next countdown with cancel, auto-rotate to landscape, remembered speed/resize and PiP
+- **TV/DPAD**: Leanback launcher entry and DPAD play/pause, seek and controls navigation
 - **Continue watching**: per-file resume position is saved on pause/exit and restored when the player is ready
 - **Global and per-torrent speed limits**: download/upload KB/s in Settings, plus torrent-details limits; seed ratio and seed-time limits; Wi-Fi-only and charging-only pause rules
 - **Queue controls**: reorder queued downloads, schedule a start at 15 min/1 h/3 h/1 day, and start scheduled items immediately
