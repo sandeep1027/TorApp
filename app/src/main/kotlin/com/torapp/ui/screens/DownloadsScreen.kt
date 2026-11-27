@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -35,6 +36,8 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -207,6 +210,7 @@ private fun DownloadCard(
     onSchedule: () -> Unit,
     onStopSeeding: () -> Unit,
 ) {
+    var menu by remember { mutableStateOf(false) }
     val statusColor = when (record.status) {
         DownloadStatus.DOWNLOADING -> MaterialTheme.colorScheme.primary
         DownloadStatus.QUEUED -> MaterialTheme.colorScheme.tertiary
@@ -273,14 +277,6 @@ private fun DownloadCard(
                         )
                     }
                 }
-                if (record.status == DownloadStatus.QUEUED) {
-                    IconButton(onClick = onMoveUp) {
-                        Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move up")
-                    }
-                    IconButton(onClick = onMoveDown) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move down")
-                    }
-                }
                 when (record.status) {
                     DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> IconButton(onClick = onPause) {
                         Icon(Icons.Rounded.Pause, contentDescription = "Pause")
@@ -298,13 +294,6 @@ private fun DownloadCard(
                         Icon(Icons.Rounded.Close, contentDescription = "Stop seeding")
                     }
                 }
-                if (record.status != DownloadStatus.SEEDING &&
-                    record.status != DownloadStatus.SELECTING
-                ) {
-                    IconButton(onClick = onSchedule) {
-                        Icon(Icons.Rounded.Schedule, contentDescription = "Schedule")
-                    }
-                }
                 val canStream = record.kind == DownloadKind.TORRENT &&
                     record.status != DownloadStatus.SELECTING &&
                     record.downloadedBytes > 0 &&
@@ -315,13 +304,45 @@ private fun DownloadCard(
                         Icon(Icons.Rounded.PlayCircle, contentDescription = "Stream")
                     }
                 }
-                if (record.kind == DownloadKind.TORRENT) {
-                    IconButton(onClick = onDetails) {
-                        Icon(Icons.Rounded.Info, contentDescription = "Details")
+                Box {
+                    IconButton(onClick = { menu = true }) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "More")
                     }
-                }
-                IconButton(onClick = onCancel) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Remove")
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        if (record.status == DownloadStatus.QUEUED) {
+                            DropdownMenuItem(
+                                text = { Text("Move up") },
+                                leadingIcon = { Icon(Icons.Rounded.KeyboardArrowUp, null) },
+                                onClick = { menu = false; onMoveUp() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Move down") },
+                                leadingIcon = { Icon(Icons.Rounded.KeyboardArrowDown, null) },
+                                onClick = { menu = false; onMoveDown() },
+                            )
+                        }
+                        if (record.status != DownloadStatus.SEEDING &&
+                            record.status != DownloadStatus.SELECTING
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Schedule") },
+                                leadingIcon = { Icon(Icons.Rounded.Schedule, null) },
+                                onClick = { menu = false; onSchedule() },
+                            )
+                        }
+                        if (record.kind == DownloadKind.TORRENT) {
+                            DropdownMenuItem(
+                                text = { Text("Torrent details") },
+                                leadingIcon = { Icon(Icons.Rounded.Info, null) },
+                                onClick = { menu = false; onDetails() },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Remove") },
+                            leadingIcon = { Icon(Icons.Rounded.Close, null) },
+                            onClick = { menu = false; onCancel() },
+                        )
+                    }
                 }
             }
 
@@ -368,7 +389,8 @@ private fun DownloadCard(
                         }
                     } else if (record.status == DownloadStatus.QUEUED) {
                         Text(
-                            text = "Waiting for a download slot",
+                            text = record.scheduledAt?.let { "Scheduled ${formatClock(it)}" }
+                                ?: "Waiting for a download slot",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
