@@ -125,6 +125,8 @@ internal data class StreamStatus(
     val peers: Int,
     val paused: Boolean,
     val queued: Boolean,
+    /** How much of the playing file can be played from its start. */
+    val ready: String,
 ) {
     val summary: String
         get() = when {
@@ -778,6 +780,13 @@ internal fun BufferingStatus(
                         textAlign = TextAlign.Center,
                     )
                     Text(stream.summary, style = MaterialTheme.typography.labelMedium, color = Muted)
+                    if (!stream.paused && !stream.queued) {
+                        Text(
+                            str(R.string.ready_from_start, stream.ready),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Muted,
+                        )
+                    }
                     if (stream.paused) {
                         Button(onClick = onResume) { Text(str(R.string.resume_download)) }
                     }

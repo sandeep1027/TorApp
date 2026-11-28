@@ -1,7 +1,5 @@
 package com.torapp.ui.screens
 
-import com.torapp.data.TransferPolicy
-import com.torapp.core.media.episodeOrder
 import com.torapp.i18n.str
 import android.app.Activity
 import android.app.PictureInPictureParams
@@ -177,16 +175,22 @@ fun PlayerScreen(
     var streamKey by rememberSaveable(id) { mutableStateOf<Int?>(null) }
     var streamChoices by remember(id) { mutableStateOf<List<MediaChoice>>(emptyList()) }
     var downloadedShare by remember(stream, id) { mutableFloatStateOf(0f) }
+    var readyBytes by remember(stream, id) { mutableLongStateOf(0L) }
     LaunchedEffect(stream, id, streamKey) {
         if (!stream) return@LaunchedEffect
         var warmed = false
         while (true) {
             val repository = container.repository
             streamChoices = withContext(Dispatchers.IO) { repository.mediaChoices(id) }
+            // With several episodes, nothing starts until one is picked.
+            if (startPath == null && streamKey == null &&
+                episodeChoices(streamChoices).size > 1
+            ) {
+                delay(1_000)
+                continue
+            }
             val wanted = streamKey
                 ?: streamChoices.firstOrNull { it.path == startPath }?.key
-                // A season starts at its first episode, not its largest file.
-                ?: firstEpisode(streamChoices)?.key
             val resolved = withContext(Dispatchers.IO) {
                 val key = wanted ?: DownloadRepository.DEFAULT_MEDIA
                 // A skipped file has nothing on disk until it is asked for.
@@ -206,6 +210,7 @@ fun PlayerScreen(
                     streamSource = StreamSource(entry.mediaIndex, url, entry.file)
                 }
                 downloadedShare = (entry.available.toFloat() / entry.size).coerceIn(0f, 1f)
+                readyBytes = entry.available
             }
             delay(1_000)
         }
@@ -222,6 +227,7 @@ fun PlayerScreen(
                 peers = it.peers,
                 paused = it.status == DownloadStatus.PAUSED,
                 queued = it.status == DownloadStatus.QUEUED,
+                ready = formatBytes(readyBytes),
             )
         }
     val mediaItems = remember(files, streamUrl, directUrl, streamFile, recordTitle) {
@@ -317,33 +323,23 @@ fun PlayerScreen(
         return
     }
 
-    if (stream && streamUrl == null) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            CircularProgressIndicator(color = Color.White)
-            Spacer(Modifier.height(16.dp))
-            Text(str(R.string.preparing_stream), color = Color.White, style = MaterialTheme.typography.titleMedium)
-            Text(
-                // Say what is holding it up, when something is.
-                when (downloadRecord?.status) {
-                    DownloadStatus.QUEUED -> downloadRecord.error
-                        ?.let(TransferPolicy::display)
-                        ?: str(R.string.waiting_for_a_download_slot)
-                    DownloadStatus.PAUSED -> str(R.string.download_paused)
-                    DownloadStatus.FAILED -> downloadRecord.error
-                        ?: str(R.string.the_download_stopped)
-                    else -> str(R.string.waiting_for_the_torrent_s_file)
-                },
-                color = Color.White.copy(alpha = 0.7f),
-                style = MaterialTheme.typography.bodySmall,
+    if (stream && startPath == null && streamKey == null) {
+        val episodes = episodeChoices(streamChoices)
+        if (episodes.size > 1) {
+            EpisodePicker(
+                title = recordTitle,
+                id = id,
+                episodes = episodes,
+                resume = container.resume,
+                onPick = { streamKey = it.key },
+                onBack = onBack,
             )
-            TextButton(onClick = onBack) { Text(str(R.string.back)) }
+            return
         }
+    }
+
+    if (stream && streamUrl == null) {
+        PreparingStream(downloadRecord, onBack)
         return
     }
 
@@ -704,21 +700,39 @@ fun PlayerScreen(
         }
     }
 
-    DisposableEffect(player, historyRecord?.id, appSettings.autoDeleteWatched) {
+    DisposableEffect(
+        player,
+        historyRecord,
+        downloadRecord?.deleteAfterWatching,
+        appSettings.autoDeleteWatched,
+    ) {
         // Removing an item deletes every file in it, so wait until each media
         // file has played to the end, possibly across several sessions.
         fun onFileFinished() {
-            val record = historyRecord ?: return
-            if (!appSettings.autoDeleteWatched || autoDeleted) return
+            if (autoDeleted) return
+            val record = historyRecord
+            val marked = record?.deleteAfterWatching
+                ?: downloadRecord?.deleteAfterWatching
+                ?: false
+            if (!appSettings.autoDeleteWatched && !marked) return
             val finished = player.currentMediaItem?.mediaId ?: return
+            // Episodes watched while the rest is still downloading.
+            val pendingKey = "watched:$id:pending"
+            val pending = resumePrefs.getStringSet(pendingKey, emptySet()).orEmpty()
+            if (record == null) {
+                resumePrefs.edit().putStringSet(pendingKey, pending + finished).apply()
+                return
+            }
             // completedAt keeps a later re-download from inheriting old marks.
             val key = "watched:${record.id}:${record.completedAt}"
-            val watched = resumePrefs.getStringSet(key, emptySet()).orEmpty() + finished
+            val watched = resumePrefs.getStringSet(key, emptySet()).orEmpty() +
+                pending + finished
             val all = resolveMediaFiles(record)
             if (all.isNotEmpty() && all.all { it.absolutePath in watched }) {
                 autoDeleted = true
-                resumePrefs.edit().remove(key).apply()
+                resumePrefs.edit().remove(key).remove(pendingKey).apply()
                 container.repository.removeHistory(record.id, true)
+                onBack()
             } else {
                 resumePrefs.edit().putStringSet(key, watched).apply()
             }
@@ -1779,13 +1793,4 @@ private fun Context.findActivity(): Activity? {
         context = context.baseContext
     }
     return null
-}
-
-/** The earliest episode, when there is more than one to choose from. */
-private fun firstEpisode(choices: List<MediaChoice>): MediaChoice? {
-    val episodes = choices.mapNotNull { choice ->
-        val name = parseReleaseName(File(choice.path).name)
-        name.episode?.let { episodeOrder(name.season, it) to choice }
-    }
-    return episodes.takeIf { it.size > 1 }?.minBy { it.first }?.second
 }

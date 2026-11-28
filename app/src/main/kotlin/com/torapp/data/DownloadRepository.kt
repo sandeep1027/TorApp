@@ -395,7 +395,18 @@ class DownloadRepository(
         if (existing == null) {
             // Already in the library: there is nothing to fetch.
             if (_history.value.any { it.id == id }) return
-            add(id, name, magnet, source, sizeBytes, startNow = true)
+            // Marks left from an earlier copy must not count for this one.
+            context.getSharedPreferences("torapp_resume", Context.MODE_PRIVATE)
+                .edit().remove("watched:$id:pending").apply()
+            add(
+                id,
+                name,
+                magnet,
+                source,
+                sizeBytes,
+                startNow = true,
+                deleteAfterWatching = settings.current.deleteStreamed,
+            )
             return
         }
         if (existing.status != DownloadStatus.PAUSED &&
@@ -527,7 +538,10 @@ class DownloadRepository(
         torrentFile: String? = null,
         selecting: Boolean = false,
         startNow: Boolean = false,
+        deleteAfterWatching: Boolean = false,
     ) {
+        // Asking to download something that was being streamed keeps it.
+        if (!startNow) keep(id)
         val existing = _downloads.value.firstOrNull { it.id == id }
         if (existing != null) {
             if (existing.status == DownloadStatus.FAILED) retry(id)
@@ -551,6 +565,7 @@ class DownloadRepository(
             },
             totalBytes = sizeBytes,
             addedAt = System.currentTimeMillis(),
+            deleteAfterWatching = deleteAfterWatching,
         )
         _downloads.update { it + record }
         if (start) startEngine(record)
@@ -562,6 +577,21 @@ class DownloadRepository(
         } else {
             _notices.tryEmit(str(R.string.added, name))
         }
+    }
+
+    /** Stop an item from being removed once it has been watched. */
+    fun keep(id: String) {
+        val download = _downloads.value.firstOrNull { it.id == id && it.deleteAfterWatching }
+        val finished = _history.value.firstOrNull { it.id == id && it.deleteAfterWatching }
+        val name = download?.name ?: finished?.name ?: return
+        if (download != null) updateRecord(id) { it.copy(deleteAfterWatching = false) }
+        if (finished != null) {
+            _history.update { list ->
+                list.map { if (it.id == id) it.copy(deleteAfterWatching = false) else it }
+            }
+            scope.launch { stateStore.saveHistory(_history.value) }
+        }
+        _notices.tryEmit(str(R.string.will_be_kept, name))
     }
 
     fun pause(id: String) {
@@ -855,6 +885,7 @@ class DownloadRepository(
         val download = _downloads.value.firstOrNull { it.id == id }
         val history = _history.value.firstOrNull { it.id == id }
         val dir = download?.dir ?: history?.dir ?: return null
+        if (download != null && awaitsFileList(download)) return null
         val media = mediaPaths(
             id = id,
             dir = dir,
@@ -900,6 +931,7 @@ class DownloadRepository(
         val download = _downloads.value.firstOrNull { it.id == id }
         val history = _history.value.firstOrNull { it.id == id }
         val dir = download?.dir ?: history?.dir ?: return emptyList()
+        if (download != null && awaitsFileList(download)) return emptyList()
         return mediaPaths(
             id = id,
             dir = dir,
@@ -1033,6 +1065,10 @@ class DownloadRepository(
         val path: String,
         val size: Long,
     )
+
+    // Searching the folder instead would find other downloads' videos.
+    private fun awaitsFileList(record: DownloadRecord): Boolean =
+        record.filePaths.isEmpty() && record.status != DownloadStatus.SEEDING
 
     private fun mediaPaths(
         id: String,
@@ -1586,6 +1622,7 @@ class DownloadRepository(
                     completedAt = System.currentTimeMillis(),
                     filePaths = paths,
                     provider = record.provider,
+                    deleteAfterWatching = record.deleteAfterWatching,
                 )
                 _history.update { current ->
                     (listOf(history) + current.filterNot { it.id == history.id }).take(HISTORY_MAX)

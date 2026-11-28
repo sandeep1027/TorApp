@@ -598,4 +598,16 @@
     <string name="collapse">Contraer</string>
     <string name="streaming_also_saves">Se reproduce mientras se descarga. El archivo también se guarda en tu dispositivo.</string>
     <string name="stream_action">Reproducir</string>
+    <string name="delete_streamed">Borrar lo reproducido en directo tras verlo</string>
+    <string name="delete_streamed_explained">Lo que inicias con Reproducir se borra cuando lo has visto entero.</string>
+    <string name="will_be_kept">%1$s se conservará</string>
+    <string name="keep_after_watching">Conservar tras verlo</string>
+    <string name="deleted_after_watching">Se borra tras verlo</string>
+    <string name="best_match">Mejor coincidencia</string>
+    <string name="choose_an_episode">Elige un episodio</string>
+    <string name="percent_watched">%1$s%% visto</string>
+    <string name="waiting_for_first_data">Esperando los primeros datos</string>
+    <string name="downloaded_of_total">%1$s de %2$s descargados</string>
+    <string name="no_peers_yet">Aún no hay pares. Un resultado con más semillas puede empezar antes.</string>
+    <string name="ready_from_start">%1$s listos desde el principio</string>
 </resources>

@@ -52,6 +52,8 @@ data class DownloadRecord(
     val debridTorrentId: String? = null,
     val debridFileId: String? = null,
     val debridFileName: String? = null,
+    /** Started by streaming, to be removed once it has been watched. */
+    val deleteAfterWatching: Boolean = false,
 )
 
 @Serializable
@@ -65,6 +67,7 @@ data class HistoryRecord(
     val completedAt: Long = System.currentTimeMillis(),
     val filePaths: List<String> = emptyList(),
     val provider: String? = null,
+    val deleteAfterWatching: Boolean = false,
 )
 
 class StateStore(root: File) {

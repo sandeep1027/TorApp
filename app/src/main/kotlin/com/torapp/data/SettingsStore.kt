@@ -49,6 +49,8 @@ data class AppSettings(
     val exportTreeUri: String = "",
     /** Delete the file(s) when playback reaches the end. */
     val autoDeleteWatched: Boolean = false,
+    /** Remove what was started by streaming once it has been watched. */
+    val deleteStreamed: Boolean = false,
     /** Delete history and files older than this many days; 0 disables cleanup. */
     val cleanupAfterDays: Int = 0,
     /** Preferred subtitle language, as an ISO 639-1 code. */
@@ -176,6 +178,7 @@ class SettingsStore(context: Context) {
             playbackNotifications = prefs.getBoolean(KEY_NOTIFY_PLAYBACK, true),
             exportTreeUri = prefs.getString(KEY_EXPORT_TREE, "").orEmpty(),
             autoDeleteWatched = prefs.getBoolean(KEY_AUTO_DELETE_WATCHED, false),
+            deleteStreamed = prefs.getBoolean(KEY_DELETE_STREAMED, false),
             cleanupAfterDays = prefs.getInt(KEY_CLEANUP_DAYS, 0).coerceAtLeast(0),
             subtitleLanguage = prefs.getString(KEY_SUBTITLE_LANGUAGE, "en").orEmpty()
                 .ifBlank { "en" },
@@ -228,6 +231,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_NOTIFY_PLAYBACK, settings.playbackNotifications)
             .putString(KEY_EXPORT_TREE, settings.exportTreeUri)
             .putBoolean(KEY_AUTO_DELETE_WATCHED, settings.autoDeleteWatched)
+            .putBoolean(KEY_DELETE_STREAMED, settings.deleteStreamed)
             .putInt(KEY_CLEANUP_DAYS, settings.cleanupAfterDays)
             .apply()
     }
@@ -262,6 +266,7 @@ class SettingsStore(context: Context) {
         const val KEY_NOTIFY_PLAYBACK = "notify_playback"
         const val KEY_EXPORT_TREE = "export_tree"
         const val KEY_AUTO_DELETE_WATCHED = "auto_delete_watched"
+        const val KEY_DELETE_STREAMED = "delete_streamed"
         const val KEY_CLEANUP_DAYS = "cleanup_after_days"
         const val KEY_SUBTITLE_LANGUAGE = "subtitle_language"
         const val KEY_AUTO_SUBTITLES = "auto_subtitles"

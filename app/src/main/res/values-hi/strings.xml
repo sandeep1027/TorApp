@@ -598,4 +598,16 @@
     <string name="collapse">बंद करें</string>
     <string name="streaming_also_saves">डाउनलोड होते-होते चलना शुरू होता है। फ़ाइल आपके डिवाइस पर भी सहेजी जाती है।</string>
     <string name="stream_action">स्ट्रीम करें</string>
+    <string name="delete_streamed">स्ट्रीम किए वीडियो देखने के बाद हटाएँ</string>
+    <string name="delete_streamed_explained">स्ट्रीम से शुरू की गई चीज़ पूरी देखने के बाद हटा दी जाती है।</string>
+    <string name="will_be_kept">%1$s रखा जाएगा</string>
+    <string name="keep_after_watching">देखने के बाद भी रखें</string>
+    <string name="deleted_after_watching">देखने के बाद हटेगा</string>
+    <string name="best_match">सबसे अच्छा नतीजा</string>
+    <string name="choose_an_episode">एक एपिसोड चुनें</string>
+    <string name="percent_watched">%1$s%% देखा</string>
+    <string name="waiting_for_first_data">पहले डेटा का इंतज़ार</string>
+    <string name="downloaded_of_total">%2$s में से %1$s डाउनलोड</string>
+    <string name="no_peers_yet">अभी कोई पीयर नहीं। ज़्यादा सीडर वाला नतीजा जल्दी शुरू हो सकता है।</string>
+    <string name="ready_from_start">शुरुआत से %1$s तैयार</string>
 </resources>

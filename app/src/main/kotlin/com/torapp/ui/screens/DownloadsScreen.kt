@@ -174,6 +174,7 @@ fun DownloadsScreen(
                         onSchedule = { scheduleFor = record },
                         onStopSeeding = { viewModel.stopSeeding(record.id) },
                         onShare = { onShare(record.id) },
+                        onKeep = { viewModel.keep(record.id) },
                     )
                 }
             }
@@ -362,6 +363,7 @@ private fun DownloadCard(
     onSchedule: () -> Unit,
     onStopSeeding: () -> Unit,
     onShare: () -> Unit,
+    onKeep: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val statusColor = when (record.status) {
@@ -486,6 +488,12 @@ private fun DownloadCard(
                             )
                         }
                         if (canStream) {
+                            if (record.deleteAfterWatching) {
+                                DropdownMenuItem(
+                                    text = { Text(str(R.string.keep_after_watching)) },
+                                    onClick = { menu = false; onKeep() },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(str(R.string.play_on_another_device)) },
                                 leadingIcon = { Icon(Icons.Rounded.Cast, null) },

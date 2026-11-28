@@ -1,5 +1,6 @@
 package com.torapp.ui.screens
 
+import androidx.compose.material.icons.rounded.Bookmark
 import com.torapp.R
 import com.torapp.i18n.str
 import android.content.ClipData
@@ -283,6 +284,7 @@ fun LibraryScreen(
                         onExportDownloads = { onExportDownloads(record.id) },
                         onShare = { shareText(context, record.magnet) },
                         onShareNetwork = { onShare(record.id) },
+                        onKeep = { viewModel.keep(record.id) },
                         onDelete = {
                             pendingDelete = record
                             deleteFiles = false
@@ -347,6 +349,7 @@ private fun LibraryCard(
     onExportDownloads: () -> Unit,
     onShare: () -> Unit,
     onShareNetwork: () -> Unit,
+    onKeep: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val media = remember(record) { resolveMediaFiles(record) }
@@ -430,6 +433,13 @@ private fun LibraryCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (record.deleteAfterWatching) {
+                    Text(
+                        text = str(R.string.deleted_after_watching),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
             Box {
                 IconButton(onClick = { menu = true }) {
@@ -471,6 +481,16 @@ private fun LibraryCard(
                             onClick = {
                                 menu = false
                                 onDetails()
+                            },
+                        )
+                    }
+                    if (record.deleteAfterWatching) {
+                        DropdownMenuItem(
+                            text = { Text(str(R.string.keep_after_watching)) },
+                            leadingIcon = { Icon(Icons.Rounded.Bookmark, null) },
+                            onClick = {
+                                menu = false
+                                onKeep()
                             },
                         )
                     }

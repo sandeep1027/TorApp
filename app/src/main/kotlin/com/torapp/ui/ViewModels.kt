@@ -322,6 +322,7 @@ class DownloadsViewModel(private val repository: DownloadRepository) : ViewModel
     fun moveUp(id: String) = repository.move(id, -1)
     fun moveDown(id: String) = repository.move(id, 1)
     fun schedule(id: String, atMillis: Long?) = repository.schedule(id, atMillis)
+    fun keep(id: String) = repository.keep(id)
     fun stopSeeding(id: String) = repository.stopSeeding(id)
 }
 
@@ -341,6 +342,7 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
     fun setSeedTimeLimitMinutes(value: Int) =
         store.update { it.copy(seedTimeLimitMinutes = value.coerceIn(0, 100_000)) }
     fun setAutoDeleteWatched(value: Boolean) = store.update { it.copy(autoDeleteWatched = value) }
+    fun setDeleteStreamed(value: Boolean) = store.update { it.copy(deleteStreamed = value) }
     fun setCleanupDays(value: Int) =
         store.update { it.copy(cleanupAfterDays = value.coerceIn(0, 3650)) }
     fun setWifiOnly(value: Boolean) = store.update { it.copy(wifiOnly = value) }

@@ -1,7 +1,11 @@
 package com.torapp.ui.screens
 
+import com.torapp.core.search.bestMatch
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
 import com.torapp.data.DownloadStatus
-import com.torapp.core.model.isFilmOrSeries
+import com.torapp.core.model.isWatchable
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -148,6 +152,8 @@ fun SearchScreen(
     onFollow: (TorrentResult) -> Unit,
     /** Open the player for a film or series that has just been started. */
     onStream: (String) -> Unit,
+    deleteStreamed: Boolean,
+    onDeleteStreamedChange: (Boolean) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val recent by viewModel.recentSearches.collectAsStateWithLifecycle()
@@ -165,6 +171,9 @@ fun SearchScreen(
     var debridResult by remember { mutableStateOf<TorrentResult?>(null) }
     var showFilter by remember { mutableStateOf(false) }
     val nowSeconds = remember(state.results) { System.currentTimeMillis() / 1000 }
+    val best = remember(results, state.submittedQuery) {
+        bestMatch(results, state.submittedQuery)
+    }
     val stream: (TorrentResult) -> Unit = { result ->
         val queued = downloads.firstOrNull { it.id.equals(result.infoHash, ignoreCase = true) }
         if (queued?.status == DownloadStatus.SELECTING) {
@@ -427,6 +436,11 @@ fun SearchScreen(
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (best != null) {
+                        item(key = "best-match") {
+                            BestMatchCard(best) { selected = best }
+                        }
+                    }
                     items(results, key = { it.infoHash }) { result ->
                         val hash = result.infoHash.lowercase()
                         ResultCard(
@@ -443,7 +457,7 @@ fun SearchScreen(
                                 viewModel.addDownload(result)
                                 onNotice(str(R.string.added, truncate(cleanText(result.name), 40)))
                             },
-                            onStream = if (result.isFilmOrSeries) {
+                            onStream = if (result.isWatchable) {
                                 { stream(result) }
                             } else {
                                 null
@@ -468,7 +482,7 @@ fun SearchScreen(
                     selected = null
                     onNotice(str(R.string.added, truncate(cleanText(result.name), 40)))
                 },
-                onStream = if (result.isFilmOrSeries) {
+                onStream = if (result.isWatchable) {
                     {
                         selected = null
                         stream(result)
@@ -490,6 +504,8 @@ fun SearchScreen(
                     onFollow(result)
                     selected = null
                 },
+                deleteStreamed = deleteStreamed,
+                onDeleteStreamedChange = onDeleteStreamedChange,
             )
         }
     }
@@ -713,6 +729,53 @@ private fun ResultCard(
     }
 }
 
+/** The release most likely wanted; opens its details to confirm. */
+@Composable
+private fun BestMatchCard(result: TorrentResult, onClick: () -> Unit) {
+    val resolution = remember(result.name) { parseReleaseName(result.name).resolution }
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusOutline(MaterialTheme.shapes.large),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+        ),
+        shape = MaterialTheme.shapes.large,
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                str(R.string.best_match),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Text(
+                cleanText(result.name),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOfNotNull(
+                    resolution,
+                    formatBytes(result.sizeBytes).takeIf { result.sizeBytes > 0 },
+                    str(
+                        R.string.seeders_leechers,
+                        formatCount(result.seeders),
+                        formatCount(result.leechers),
+                    ),
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+        }
+    }
+}
+
 @Composable
 private fun ResultDetail(
     result: TorrentResult,
@@ -725,6 +788,8 @@ private fun ResultDetail(
     onDebrid: () -> Unit,
     debridEnabled: Boolean,
     onFollow: () -> Unit,
+    deleteStreamed: Boolean,
+    onDeleteStreamedChange: (Boolean) -> Unit,
 ) {
     val release = remember(result.name) { parseReleaseName(result.name) }
     Column(
@@ -815,6 +880,24 @@ private fun ResultDetail(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = deleteStreamed,
+                        role = Role.Switch,
+                        onValueChange = onDeleteStreamedChange,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    str(R.string.delete_streamed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(checked = deleteStreamed, onCheckedChange = null)
+            }
         }
         OutlinedButton(onClick = onCopy, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))

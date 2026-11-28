@@ -42,21 +42,23 @@ data class TorrentResult(
     val source: SourceId,
     val magnet: String,
     val added: Long? = null,
+    /** For an index that mixes kinds of content: whether this one is video. */
+    val videoCategory: Boolean? = null,
 )
 
-/**
- * Whether the result comes from a film or television index, so that it can be
- * offered for watching straight away.
- */
-val TorrentResult.isFilmOrSeries: Boolean
+/** Whether the result is a film or a series, which can be watched straight away. */
+val TorrentResult.isWatchable: Boolean
     get() = when (source) {
         SourceId.YTS,
         SourceId.EZTV,
         SourceId.TPB_MOVIES,
         SourceId.TPB_TV,
         SourceId.BITTORRENTED,
+        SourceId.SUBSPLEASE,
         -> true
-        SourceId.FITGIRL, SourceId.NYAA, SourceId.SUBSPLEASE -> false
+        // Nyaa also carries books, music and software.
+        SourceId.NYAA -> videoCategory == true
+        SourceId.FITGIRL -> false
     }
 
 data class SourceOutcome(

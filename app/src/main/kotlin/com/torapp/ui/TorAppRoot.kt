@@ -354,6 +354,8 @@ fun TorAppRoot(
                 composable("search") {
                     SearchScreen(
                         viewModel = searchVm,
+                        deleteStreamed = settings.deleteStreamed,
+                        onDeleteStreamedChange = settingsVm::setDeleteStreamed,
                         onStream = { id ->
                             val active = container.repository.downloads.value.any {
                                 it.id == id && it.status != DownloadStatus.SEEDING

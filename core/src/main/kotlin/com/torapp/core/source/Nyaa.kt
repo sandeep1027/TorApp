@@ -46,6 +46,9 @@ class NyaaSource(private val fetcher: HttpFetcher) : Source {
                     source = id,
                     magnet = buildMagnet(hash, name),
                     added = parseUnixSeconds(tag(item, "pubDate")),
+                    // 1_x is anime and 4_x live action; the rest is not video.
+                    videoCategory = tag(item, "nyaa:categoryId")
+                        .let { it.startsWith("1_") || it.startsWith("4_") },
                 ),
             )
         }

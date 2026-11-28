@@ -599,4 +599,16 @@
     <string name="collapse">Collapse</string>
     <string name="streaming_also_saves">Stream starts playing while it downloads. The file is also saved to your device.</string>
     <string name="stream_action">Stream</string>
+    <string name="delete_streamed">Delete streamed videos after watching</string>
+    <string name="delete_streamed_explained">What you start with Stream is removed once you have watched all of it.</string>
+    <string name="will_be_kept">%1$s will be kept</string>
+    <string name="keep_after_watching">Keep after watching</string>
+    <string name="deleted_after_watching">Deleted after watching</string>
+    <string name="best_match">Best match</string>
+    <string name="choose_an_episode">Choose an episode</string>
+    <string name="percent_watched">%1$s%% watched</string>
+    <string name="waiting_for_first_data">Waiting for the first data</string>
+    <string name="downloaded_of_total">%1$s of %2$s downloaded</string>
+    <string name="no_peers_yet">No peers yet. A result with more seeders may start faster.</string>
+    <string name="ready_from_start">%1$s ready from the start</string>
 </resources>

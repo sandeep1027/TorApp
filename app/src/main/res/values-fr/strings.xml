@@ -598,4 +598,16 @@
     <string name="collapse">Réduire</string>
     <string name="streaming_also_saves">La lecture commence pendant le téléchargement. Le fichier est aussi enregistré sur votre appareil.</string>
     <string name="stream_action">Lire</string>
+    <string name="delete_streamed">Supprimer les vidéos lues en direct après visionnage</string>
+    <string name="delete_streamed_explained">Ce que vous lancez avec Lire est supprimé une fois entièrement visionné.</string>
+    <string name="will_be_kept">%1$s sera conservé</string>
+    <string name="keep_after_watching">Conserver après visionnage</string>
+    <string name="deleted_after_watching">Supprimé après visionnage</string>
+    <string name="best_match">Meilleur résultat</string>
+    <string name="choose_an_episode">Choisissez un épisode</string>
+    <string name="percent_watched">%1$s%% vu</string>
+    <string name="waiting_for_first_data">En attente des premières données</string>
+    <string name="downloaded_of_total">%1$s sur %2$s téléchargés</string>
+    <string name="no_peers_yet">Aucun pair pour l’instant. Un résultat avec plus de sources démarrera peut-être plus vite.</string>
+    <string name="ready_from_start">%1$s prêts depuis le début</string>
 </resources>

@@ -588,6 +588,12 @@ fun SettingsScreen(
                     checked = settings.autoDeleteWatched,
                     onChange = viewModel::setAutoDeleteWatched,
                 )
+                SettingSwitch(
+                    title = str(R.string.delete_streamed),
+                    subtitle = str(R.string.delete_streamed_explained),
+                    checked = settings.deleteStreamed,
+                    onChange = viewModel::setDeleteStreamed,
+                )
                 OutlinedTextField(
                     value = cleanupDays,
                     onValueChange = { cleanupDays = it.filter(Char::isDigit).take(4) },
