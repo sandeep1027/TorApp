@@ -16,17 +16,21 @@ object TransferPolicy {
     fun display(reason: String): String = when (reason) {
         WAITING_WIFI -> str(R.string.waiting_wifi)
         WAITING_CHARGER -> str(R.string.waiting_charger)
+        WAITING_VPN -> str(R.string.waiting_vpn)
         else -> reason
     }
 
     private const val WAITING_WIFI = "Waiting for Wi-Fi"
     private const val WAITING_CHARGER = "Waiting for charger"
+    const val WAITING_VPN = "Waiting for VPN"
 
     fun denyReason(
         context: Context,
         wifiOnly: Boolean,
         chargingOnly: Boolean,
+        vpnOnly: Boolean,
     ): String? {
+        if (vpnOnly && vpnNetwork(context) == null) return WAITING_VPN
         if (wifiOnly) {
             val manager = context.getSystemService(ConnectivityManager::class.java)
             val capabilities = manager?.getNetworkCapabilities(manager.activeNetwork)

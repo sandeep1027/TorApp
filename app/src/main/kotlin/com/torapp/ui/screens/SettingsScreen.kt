@@ -75,6 +75,7 @@ fun SettingsScreen(
     debrid: DebridRepository,
     onNotice: (String) -> Unit,
     onOpenWatchlist: () -> Unit,
+    onOpenStatistics: () -> Unit,
     /** The flag says whether to include API keys and tokens. */
     onExportBackup: (Uri, Boolean) -> Unit,
     onImportBackup: (Uri) -> Unit,
@@ -425,6 +426,12 @@ fun SettingsScreen(
                     onChange = viewModel::setChargingOnly,
                 )
                 SettingSwitch(
+                    title = str(R.string.vpn_only),
+                    subtitle = str(R.string.vpn_only_explained),
+                    checked = settings.vpnOnly,
+                    onChange = viewModel::setVpnOnly,
+                )
+                SettingSwitch(
                     title = str(R.string.sequential_download),
                     subtitle = str(R.string.fetch_pieces_in_order_so_media),
                     checked = settings.sequentialDownload,
@@ -747,6 +754,16 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+
+        item {
+            SectionCard(str(R.string.statistics_and_diagnostics)) {
+                OutlinedButton(
+                    onClick = onOpenStatistics,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(str(R.string.statistics)) }
+                CrashReportRow()
             }
         }
 

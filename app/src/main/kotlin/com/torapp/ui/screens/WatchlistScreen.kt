@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.foundation.rememberScrollState
@@ -56,6 +57,7 @@ fun WatchlistScreen(
     viewModel: WatchlistViewModel,
     onBack: () -> Unit,
     onNotice: (String) -> Unit,
+    onOpenCalendar: () -> Unit,
 ) {
     val rules by viewModel.rules.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -85,6 +87,12 @@ fun WatchlistScreen(
                     str(R.string.automatic_downloads_while_torapp_is_running),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onOpenCalendar) {
+                Icon(
+                    Icons.Rounded.CalendarMonth,
+                    contentDescription = str(R.string.upcoming_episodes),
                 )
             }
             IconButton(onClick = { editing = WatchRule(id = "", name = "") }) {

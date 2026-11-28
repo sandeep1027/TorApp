@@ -99,6 +99,18 @@ interface TorrentEngine {
 
     fun add(id: String, magnet: String, saveDir: String, sequential: Boolean)
 
+    /**
+     * Keep all traffic on these local addresses. Null lifts the restriction; an
+     * empty list stops all traffic until addresses are given again.
+     */
+    fun restrictTo(addresses: List<String>?)
+
+    /**
+     * Bytes received and sent since the session started, protocol overhead
+     * included. Null while there is no session.
+     */
+    fun sessionTotals(): Pair<Long, Long>?
+
     /** Global libtorrent rate limits in bytes/second; 0 means unlimited. */
     fun setRateLimits(downloadBytesPerSecond: Int, uploadBytesPerSecond: Int)
 

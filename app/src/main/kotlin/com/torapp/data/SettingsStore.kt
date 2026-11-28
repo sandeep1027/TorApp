@@ -28,6 +28,8 @@ data class AppSettings(
     val seedTimeLimitMinutes: Int = 0,
     val wifiOnly: Boolean = false,
     val chargingOnly: Boolean = false,
+    /** Move torrents and downloads only while a VPN is connected. */
+    val vpnOnly: Boolean = false,
     val hideDead: Boolean = false,
     val trackers: List<String> = emptyList(),
     val playerPreference: PlayerPreference = PlayerPreference.BUILT_IN,
@@ -150,6 +152,7 @@ class SettingsStore(context: Context) {
             seedTimeLimitMinutes = prefs.getInt(KEY_SEED_TIME, 0).coerceAtLeast(0),
             wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, false),
             chargingOnly = prefs.getBoolean(KEY_CHARGING_ONLY, false),
+            vpnOnly = prefs.getBoolean(KEY_VPN_ONLY, false),
             hideDead = prefs.getBoolean(KEY_HIDE_DEAD, false),
             trackers = prefs.getStringSet(KEY_TRACKERS, emptySet())
                 ?.filter { it.isNotBlank() }
@@ -206,6 +209,7 @@ class SettingsStore(context: Context) {
             .putInt(KEY_SEED_TIME, settings.seedTimeLimitMinutes)
             .putBoolean(KEY_WIFI_ONLY, settings.wifiOnly)
             .putBoolean(KEY_CHARGING_ONLY, settings.chargingOnly)
+            .putBoolean(KEY_VPN_ONLY, settings.vpnOnly)
             .putBoolean(KEY_HIDE_DEAD, settings.hideDead)
             .putStringSet(KEY_TRACKERS, settings.trackers.toSet())
             .putString(KEY_PLAYER, settings.playerPreference.name)
@@ -240,6 +244,7 @@ class SettingsStore(context: Context) {
         const val KEY_SEED_TIME = "seed_time_limit_minutes"
         const val KEY_WIFI_ONLY = "wifi_only"
         const val KEY_CHARGING_ONLY = "charging_only"
+        const val KEY_VPN_ONLY = "vpn_only"
         const val KEY_HIDE_DEAD = "hide_dead"
         const val KEY_TRACKERS = "extra_trackers"
         const val KEY_DISCLAIMER = "disclaimer_accepted"

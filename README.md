@@ -59,6 +59,10 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - **Tracker editing**: one announce URL per line, replace + force reannounce; per-file Normal/High/Skip priorities persist across restart
 - **TorBox / Real-Debrid (optional, off by default)**: recommended provider, multi-file selection, cached-only, account/plan status, and expired-link re-resolve on retry
 - Settings: theme, concurrency, download/upload limits, seed ratio/time, Wi-Fi/charging rules, sequential download, keep seeding, download folder, SAF export folder, extra trackers, preferred player, debrid tokens
+- **VPN only (optional)**: torrents are bound to the VPN's addresses and direct downloads to its network; without a VPN nothing transfers. Searches, posters and debrid account calls are not covered. For a system-wide block also enable Android's always-on VPN
+- **Upcoming episodes**: recent and coming air dates for followed series, from TMDB with your own key (open from Watchlist)
+- **Statistics**: torrent data received and sent, direct downloads, share ratio and storage by series (open from Settings)
+- **Crash report**: the last crash is kept on the device with links, paths and keys removed; read and share it only if you choose. Nothing is sent automatically
 - First-launch legal disclaimer, and a source/health status row
 
 ### Emulator smoke test

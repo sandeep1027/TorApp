@@ -1,5 +1,9 @@
 package com.torapp.engine
 
+import android.util.Log
+import com.torapp.core.net.ANY_INTERFACE
+import com.torapp.core.net.InterfaceSettings
+import com.torapp.core.net.interfaceSettings
 import java.io.File
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -13,6 +17,9 @@ import org.libtorrent4j.Sha1Hash
 import org.libtorrent4j.TorrentFlags
 import org.libtorrent4j.TorrentHandle
 import org.libtorrent4j.TorrentInfo
+import org.libtorrent4j.SessionParams
+import org.libtorrent4j.SettingsPack
+import org.libtorrent4j.swig.settings_pack
 import org.libtorrent4j.alerts.Alert
 import org.libtorrent4j.alerts.FileErrorAlert
 import org.libtorrent4j.alerts.MetadataReceivedAlert
@@ -44,6 +51,9 @@ class LibtorrentEngine : TorrentEngine {
     private var downloadLimit = 0
     @Volatile
     private var uploadLimit = 0
+    // Addresses traffic must stay on; null means no restriction.
+    @Volatile
+    private var restriction: List<String>? = null
 
     private val listener = object : AlertListener {
         override fun types(): IntArray? = null
@@ -61,7 +71,16 @@ class LibtorrentEngine : TorrentEngine {
                 created.addListener(listener)
                 created.downloadRateLimit(downloadLimit)
                 created.uploadRateLimit(uploadLimit)
-                created.start()
+                val allowed = restriction
+                if (allowed == null) {
+                    created.start()
+                } else {
+                    // Restricted from the first packet, not just after starting.
+                    created.start(
+                        SessionParams(networkSettings(interfaceSettings(allowed), restricted = true)),
+                    )
+                    if (allowed.isEmpty()) created.pause()
+                }
                 session = created
                 failed = null
             } catch (t: Throwable) {
@@ -100,6 +119,43 @@ class LibtorrentEngine : TorrentEngine {
         if (sequential) {
             handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD, TorrentFlags.SEQUENTIAL_DOWNLOAD)
         }
+    }
+
+    override fun restrictTo(addresses: List<String>?) {
+        synchronized(lock) {
+            if (restriction == addresses) return
+            restriction = addresses
+            val manager = session ?: return
+            runCatching {
+                // Pause before narrowing, and resume only after widening.
+                if (addresses != null && addresses.isEmpty()) manager.pause()
+                manager.applySettings(
+                    networkSettings(
+                        addresses?.let(::interfaceSettings) ?: ANY_INTERFACE,
+                        restricted = addresses != null,
+                    ),
+                )
+                if (addresses == null || addresses.isNotEmpty()) manager.resume()
+            }.onFailure { error ->
+                // Never carry on unrestricted when the restriction cannot be set.
+                Log.w("TorAppEngine", "could not change the network restriction", error)
+                if (addresses != null) runCatching { manager.pause() }
+            }
+        }
+    }
+
+    private fun networkSettings(wanted: InterfaceSettings, restricted: Boolean): SettingsPack =
+        SettingsPack()
+            .setString(settings_pack.string_types.listen_interfaces.swigValue(), wanted.listen)
+            .setString(settings_pack.string_types.outgoing_interfaces.swigValue(), wanted.outgoing)
+            // These talk to the local network, outside any VPN.
+            .setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), !restricted)
+            .setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), !restricted)
+            .setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), !restricted)
+
+    override fun sessionTotals(): Pair<Long, Long>? {
+        val manager = session ?: return null
+        return runCatching { manager.totalDownload() to manager.totalUpload() }.getOrNull()
     }
 
     override fun setRateLimits(downloadBytesPerSecond: Int, uploadBytesPerSecond: Int) {

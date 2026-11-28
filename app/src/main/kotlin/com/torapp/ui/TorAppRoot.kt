@@ -72,7 +72,10 @@ import com.torapp.data.UpdateInfo
 import com.torapp.data.UpdateInstallState
 import com.torapp.stream.ExternalPlayer
 import com.torapp.stream.StreamService
+import com.torapp.ui.screens.CalendarScreen
+import com.torapp.ui.screens.CrashPrompt
 import com.torapp.ui.screens.DownloadsScreen
+import com.torapp.ui.screens.StatisticsScreen
 import com.torapp.ui.screens.FileSelectionScreen
 import com.torapp.ui.screens.LibraryScreen
 import com.torapp.ui.screens.PlayerScreen
@@ -488,6 +491,7 @@ fun TorAppRoot(
                             scope.launch { snackbarHostState.showSnackbar(message) }
                         },
                         onOpenWatchlist = { navController.navigate("watchlist") },
+                        onOpenStatistics = { navController.navigate("statistics") },
                         onExportBackup = { uri, includeSecrets ->
                             scope.launch {
                                 val ok = container.backupManager.export(uri, includeSecrets)
@@ -519,10 +523,27 @@ fun TorAppRoot(
                     )
                     WatchlistScreen(
                         viewModel = watchVm,
+                        onOpenCalendar = { navController.navigate("calendar") },
                         onBack = { navController.popBackStack() },
                         onNotice = { message ->
                             scope.launch { snackbarHostState.showSnackbar(message) }
                         },
+                    )
+                }
+                composable("calendar") {
+                    CalendarScreen(
+                        rules = container.watchManager.rules,
+                        calendar = container.calendar,
+                        hasKey = settings.tmdbKey.isNotBlank(),
+                        onBack = { navController.popBackStack() },
+                        onOpenSettings = { openTab("settings", false) },
+                    )
+                }
+                composable("statistics") {
+                    StatisticsScreen(
+                        stats = container.stats,
+                        repository = container.repository,
+                        onBack = { navController.popBackStack() },
                     )
                 }
                 composable(
@@ -669,6 +690,8 @@ fun TorAppRoot(
                 },
             )
         }
+
+        if (disclaimerAccepted) CrashPrompt()
 
         if (!disclaimerAccepted) {
             AlertDialog(

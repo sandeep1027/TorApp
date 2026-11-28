@@ -335,6 +335,7 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
         store.update { it.copy(cleanupAfterDays = value.coerceIn(0, 3650)) }
     fun setWifiOnly(value: Boolean) = store.update { it.copy(wifiOnly = value) }
     fun setChargingOnly(value: Boolean) = store.update { it.copy(chargingOnly = value) }
+    fun setVpnOnly(value: Boolean) = store.update { it.copy(vpnOnly = value) }
     fun setHideDead(value: Boolean) = store.update { it.copy(hideDead = value) }
     fun setPlayerPreference(preference: PlayerPreference) =
         store.update { it.copy(playerPreference = preference) }

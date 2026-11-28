@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.libtorrent4j.TorrentInfo
@@ -74,7 +75,12 @@ class DownloadRepository(
     private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val notices: SharedFlow<String> = _notices.asSharedFlow()
 
+    /** Told about every piece of a direct download, for the statistics. */
+    var onDirectBytes: (Long) -> Unit = {}
+
     private var ticker: Job? = null
+    @Volatile
+    private var restored = false
     private var persistJob: Job? = null
     @Volatile
     private var appForeground = false
@@ -232,15 +238,22 @@ class DownloadRepository(
         }
     }
 
-    private fun enforcePolicy() {
-        val reason = TransferPolicy.denyReason(
-            context = context,
-            wifiOnly = settings.current.wifiOnly,
-            chargingOnly = settings.current.chargingOnly,
-        )
+    /** Why nothing may transfer right now, or null when it may. */
+    private fun denyReason(): String? = TransferPolicy.denyReason(
+        context = context,
+        wifiOnly = settings.current.wifiOnly,
+        chargingOnly = settings.current.chargingOnly,
+        vpnOnly = settings.current.vpnOnly,
+    )
+
+    /** Pause or restart transfers to match the network and charging rules. */
+    @Synchronized
+    fun enforcePolicy() {
+        // Changing and saving the queue before it is loaded would lose it.
+        if (!restored) return
+        val reason = denyReason()
         if (reason != null) {
             val affected = _downloads.value.filter { it.status == DownloadStatus.DOWNLOADING }
-            if (affected.isEmpty()) return
             affected.forEach { record ->
                 if (record.kind == DownloadKind.TORRENT) {
                     engine.pause(record.id)
@@ -248,18 +261,26 @@ class DownloadRepository(
                     directJobs[record.id]?.cancel()
                 }
             }
+            var changed = false
             _downloads.update { list ->
+                changed = false
                 list.map { record ->
-                    if (record.status == DownloadStatus.DOWNLOADING) {
+                    // Anything about to run says why it is waiting.
+                    val held = record.status == DownloadStatus.DOWNLOADING ||
+                        (record.status == DownloadStatus.QUEUED && record.scheduledAt == null)
+                    if (held && (record.status != DownloadStatus.QUEUED || record.error != reason)) {
+                        changed = true
                         record.copy(status = DownloadStatus.QUEUED, error = reason, speed = 0)
                     } else {
                         record
                     }
                 }
             }
-            ensureService()
-            schedulePersist()
-            _notices.tryEmit(TransferPolicy.display(reason))
+            if (changed) {
+                ensureService()
+                schedulePersist()
+            }
+            if (affected.isNotEmpty()) _notices.tryEmit(TransferPolicy.display(reason))
             return
         }
 
@@ -297,7 +318,7 @@ class DownloadRepository(
         val merged = (_downloads.value + stored).distinctBy { it.id }
         val max = settings.current.maxDownloads
         var active = 0
-        val restored = merged.map { record ->
+        val loaded = merged.map { record ->
             val normalized = record.copy(speed = 0, peers = 0, etaSeconds = null)
             val clearedSchedule = if (normalized.scheduledAt != null &&
                 normalized.scheduledAt <= System.currentTimeMillis()
@@ -318,8 +339,9 @@ class DownloadRepository(
                 else -> clearedSchedule
             }
         }
-        _downloads.value = restored
-        for (record in restored.filter {
+        _downloads.value = loaded
+        restored = true
+        for (record in loaded.filter {
             it.status == DownloadStatus.DOWNLOADING ||
                 it.status == DownloadStatus.SELECTING ||
                 it.status == DownloadStatus.SEEDING
@@ -1019,12 +1041,12 @@ class DownloadRepository(
     }
 
     private fun startEngine(record: DownloadRecord) {
-        val denied = TransferPolicy.denyReason(
-            context,
-            settings.current.wifiOnly,
-            settings.current.chargingOnly,
-        )
-        if (denied != null) {
+        val denied = denyReason()
+        // Without a VPN the engine itself blocks all traffic, so a torrent that
+        // is seeding or awaiting a file choice can be attached as it is.
+        val heldByEngine = denied == TransferPolicy.WAITING_VPN &&
+            record.status != DownloadStatus.DOWNLOADING
+        if (denied != null && !heldByEngine) {
             updateRecord(record.id) {
                 it.copy(status = DownloadStatus.QUEUED, error = denied, speed = 0)
             }
@@ -1215,11 +1237,7 @@ class DownloadRepository(
 
     private fun startDirect(record: DownloadRecord, target: File) {
         if (directJobs[record.id]?.isActive == true) return
-        val denied = TransferPolicy.denyReason(
-            context,
-            settings.current.wifiOnly,
-            settings.current.chargingOnly,
-        )
+        val denied = denyReason()
         if (denied != null) {
             updateRecord(record.id) {
                 it.copy(status = DownloadStatus.QUEUED, error = denied, speed = 0)
@@ -1245,7 +1263,22 @@ class DownloadRepository(
                 .url(record.directUrl)
                 .apply { if (existing > 0) header("Range", "bytes=$existing-") }
                 .build()
-            val call = directClient.newCall(request)
+            val client = if (settings.current.vpnOnly) {
+                // Tied to the VPN, so a drop cannot move it to another network.
+                val vpn = vpnNetwork(context) ?: throw IOException(TransferPolicy.WAITING_VPN)
+                directClient.newBuilder()
+                    .socketFactory(vpn.socketFactory)
+                    .dns(
+                        object : Dns {
+                            override fun lookup(hostname: String) =
+                                vpn.getAllByName(hostname).toList()
+                        },
+                    )
+                    .build()
+            } else {
+                directClient
+            }
+            val call = client.newCall(request)
             currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
             call.execute().use { response ->
                 if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
@@ -1271,6 +1304,7 @@ class DownloadRepository(
                             if (read < 0) break
                             out.write(buffer, 0, read)
                             done += read
+                            onDirectBytes(read.toLong())
                             val now = System.currentTimeMillis()
                             if (now - last >= 500) {
                                 val speed = if (now > started) {
@@ -1292,7 +1326,18 @@ class DownloadRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (currentCoroutineContext().isActive) {
+            val denied = denyReason()
+            if (currentCoroutineContext().isActive && denied != null) {
+                // The network went away; carry on when it is allowed again.
+                updateRecord(record.id) {
+                    it.copy(
+                        status = DownloadStatus.QUEUED,
+                        error = denied,
+                        speed = 0,
+                        etaSeconds = null,
+                    )
+                }
+            } else if (currentCoroutineContext().isActive) {
                 updateRecord(record.id) {
                     it.copy(
                         status = DownloadStatus.FAILED,
@@ -1385,14 +1430,7 @@ class DownloadRepository(
     }
 
     private fun promote() {
-        if (TransferPolicy.denyReason(
-                context,
-                settings.current.wifiOnly,
-                settings.current.chargingOnly,
-            ) != null
-        ) {
-            return
-        }
+        if (denyReason() != null) return
         val max = settings.current.maxDownloads
         val cap = if (max <= 0) Int.MAX_VALUE else max
         val now = System.currentTimeMillis()

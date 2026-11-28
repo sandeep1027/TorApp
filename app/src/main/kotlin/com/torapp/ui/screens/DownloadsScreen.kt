@@ -552,6 +552,7 @@ private fun DownloadCard(
                     } else if (record.status == DownloadStatus.QUEUED) {
                         Text(
                             text = record.scheduledAt?.let { str(R.string.scheduled_2, formatClock(it)) }
+                                ?: record.error?.let(com.torapp.data.TransferPolicy::display)
                                 ?: str(R.string.waiting_for_a_download_slot),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -29,6 +29,40 @@ private const val IMAGES = "https://image.tmdb.org/t/p/w342"
  * or the long "API Read Access Token". Returns null when nothing matches.
  */
 class TmdbClient(private val fetcher: HttpFetcher) {
+    /**
+     * The episodes of the series called [title] that air on or after [since]
+     * (yyyy-mm-dd). Null when TMDB does not know the series.
+     */
+    suspend fun schedule(title: String, since: String, credential: String): ShowSchedule? {
+        val key = credential.trim()
+        if (key.isEmpty() || title.isBlank()) return null
+        val found = get("/search/tv", "query=${percentEncode(title)}", key)
+        val id = pickTmdbShow(found, title) ?: return null
+        val details = parseTmdbShow(get("/tv/$id", "", key)) ?: return null
+        // Only the season on air has dates worth listing.
+        val season = details.nextSeason
+            ?: details.lastSeason?.takeIf { details.lastAirDate >= since }
+        val episodes = season
+            ?.let { parseTmdbSeason(get("/tv/$id/season/$it", "", key)) }
+            .orEmpty()
+            .filter { it.airDate >= since }
+        return ShowSchedule(details.name, details.status, episodes)
+    }
+
+    private suspend fun get(path: String, query: String, key: String): String {
+        val token = key.length > 60
+        val parts = listOf(query, if (token) "" else "api_key=${percentEncode(key)}")
+            .filter { it.isNotEmpty() }
+        val url = API + path + if (parts.isEmpty()) "" else parts.joinToString("&", "?")
+        val headers = buildMap {
+            put("Accept", "application/json")
+            if (token) put("Authorization", "Bearer $key")
+        }
+        val response = fetcher.get(url, headers)
+        check(response.ok) { "TMDB HTTP ${response.status}" }
+        return response.body
+    }
+
     suspend fun find(name: ReleaseName, credential: String): MediaInfo? {
         val key = credential.trim()
         if (key.isEmpty() || name.title.isBlank()) return null

@@ -13,6 +13,10 @@ import com.torapp.data.WatchManager
 import com.torapp.data.WatchStore
 import com.torapp.data.UpdateChecker
 import com.torapp.data.UpdateInstaller
+import com.torapp.data.CalendarRepository
+import com.torapp.data.StatsStore
+import com.torapp.data.VpnMonitor
+import com.torapp.data.vpnAddresses
 import com.torapp.engine.LibtorrentEngine
 import com.torapp.engine.TorrentEngine
 import com.torapp.core.net.RetryingHttpFetcher
@@ -22,6 +26,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
@@ -55,8 +64,42 @@ class AppContainer(context: Context) {
 
     val lanShare = com.torapp.stream.LanShare(repository, streamServer)
 
+    val stats = StatsStore(appContext, engine)
+
+    private val vpnMonitor = VpnMonitor(appContext)
+
+    val calendar = CalendarRepository(fetcher, settings)
+
     fun start() {
+        // Before anything can open the torrent session.
+        applyVpnRule(settings.current.vpnOnly)
+        vpnMonitor.start { addresses ->
+            if (!settings.current.vpnOnly) return@start
+            engine.restrictTo(addresses)
+            scope.launch {
+                // Give the system a moment to agree on which network is active.
+                delay(500)
+                repository.enforcePolicy()
+            }
+        }
+        repository.onDirectBytes = stats::addDirect
         repository.start()
+        scope.launch {
+            settings.settings
+                .map { it.vpnOnly }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    applyVpnRule(it)
+                    repository.enforcePolicy()
+                }
+        }
+        scope.launch {
+            while (isActive) {
+                delay(5_000)
+                stats.sample()
+            }
+        }
         watchManager.start()
         com.torapp.service.BackgroundWork.start(appContext)
         scope.launch {
@@ -73,7 +116,13 @@ class AppContainer(context: Context) {
         }
     }
 
+    private fun applyVpnRule(vpnOnly: Boolean) {
+        engine.restrictTo(if (vpnOnly) vpnAddresses(appContext) else null)
+    }
+
     fun shutdown() {
+        stats.sample()
+        vpnMonitor.stop()
         lanShare.stop()
         streamServer.stop()
         repository.shutdown()
