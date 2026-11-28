@@ -252,6 +252,16 @@ class SearchViewModel(
         )
     }
 
+    fun startForStreaming(result: TorrentResult) {
+        repository.startForStreaming(
+            id = result.infoHash,
+            name = result.name,
+            magnet = result.magnet,
+            source = result.source.key,
+            sizeBytes = result.sizeBytes,
+        )
+    }
+
     fun addForSelection(result: TorrentResult): Boolean =
         repository.addForSelection(result.magnet)
 

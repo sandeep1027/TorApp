@@ -44,6 +44,21 @@ data class TorrentResult(
     val added: Long? = null,
 )
 
+/**
+ * Whether the result comes from a film or television index, so that it can be
+ * offered for watching straight away.
+ */
+val TorrentResult.isFilmOrSeries: Boolean
+    get() = when (source) {
+        SourceId.YTS,
+        SourceId.EZTV,
+        SourceId.TPB_MOVIES,
+        SourceId.TPB_TV,
+        SourceId.BITTORRENTED,
+        -> true
+        SourceId.FITGIRL, SourceId.NYAA, SourceId.SUBSPLEASE -> false
+    }
+
 data class SourceOutcome(
     val ok: Boolean,
     val count: Int,

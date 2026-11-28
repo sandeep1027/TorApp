@@ -1,5 +1,7 @@
 package com.torapp.ui.screens
 
+import com.torapp.data.TransferPolicy
+import com.torapp.core.media.episodeOrder
 import com.torapp.i18n.str
 import android.app.Activity
 import android.app.PictureInPictureParams
@@ -183,6 +185,8 @@ fun PlayerScreen(
             streamChoices = withContext(Dispatchers.IO) { repository.mediaChoices(id) }
             val wanted = streamKey
                 ?: streamChoices.firstOrNull { it.path == startPath }?.key
+                // A season starts at its first episode, not its largest file.
+                ?: firstEpisode(streamChoices)?.key
             val resolved = withContext(Dispatchers.IO) {
                 val key = wanted ?: DownloadRepository.DEFAULT_MEDIA
                 // A skipped file has nothing on disk until it is asked for.
@@ -325,7 +329,16 @@ fun PlayerScreen(
             Spacer(Modifier.height(16.dp))
             Text(str(R.string.preparing_stream), color = Color.White, style = MaterialTheme.typography.titleMedium)
             Text(
-                str(R.string.waiting_for_the_torrent_s_file),
+                // Say what is holding it up, when something is.
+                when (downloadRecord?.status) {
+                    DownloadStatus.QUEUED -> downloadRecord.error
+                        ?.let(TransferPolicy::display)
+                        ?: str(R.string.waiting_for_a_download_slot)
+                    DownloadStatus.PAUSED -> str(R.string.download_paused)
+                    DownloadStatus.FAILED -> downloadRecord.error
+                        ?: str(R.string.the_download_stopped)
+                    else -> str(R.string.waiting_for_the_torrent_s_file)
+                },
                 color = Color.White.copy(alpha = 0.7f),
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -1766,4 +1779,13 @@ private fun Context.findActivity(): Activity? {
         context = context.baseContext
     }
     return null
+}
+
+/** The earliest episode, when there is more than one to choose from. */
+private fun firstEpisode(choices: List<MediaChoice>): MediaChoice? {
+    val episodes = choices.mapNotNull { choice ->
+        val name = parseReleaseName(File(choice.path).name)
+        name.episode?.let { episodeOrder(name.season, it) to choice }
+    }
+    return episodes.takeIf { it.size > 1 }?.minBy { it.first }?.second
 }

@@ -1,5 +1,10 @@
 package com.torapp.ui.screens
 
+import com.torapp.data.DownloadStatus
+import com.torapp.core.model.isFilmOrSeries
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.rounded.PlayArrow
 import com.torapp.R
 import com.torapp.i18n.str
 import android.content.ClipData
@@ -141,6 +146,8 @@ fun SearchScreen(
     onImportTorrent: (Uri) -> Unit,
     onChooseFiles: (TorrentResult) -> Unit,
     onFollow: (TorrentResult) -> Unit,
+    /** Open the player for a film or series that has just been started. */
+    onStream: (String) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val recent by viewModel.recentSearches.collectAsStateWithLifecycle()
@@ -158,6 +165,16 @@ fun SearchScreen(
     var debridResult by remember { mutableStateOf<TorrentResult?>(null) }
     var showFilter by remember { mutableStateOf(false) }
     val nowSeconds = remember(state.results) { System.currentTimeMillis() / 1000 }
+    val stream: (TorrentResult) -> Unit = { result ->
+        val queued = downloads.firstOrNull { it.id.equals(result.infoHash, ignoreCase = true) }
+        if (queued?.status == DownloadStatus.SELECTING) {
+            // Its files have not been chosen yet.
+            onOpenDownloads()
+        } else {
+            viewModel.startForStreaming(result)
+            onStream(queued?.id ?: result.infoHash)
+        }
+    }
 
     LaunchedEffect(Unit) { viewModel.ensureInitialSearch() }
 
@@ -426,6 +443,11 @@ fun SearchScreen(
                                 viewModel.addDownload(result)
                                 onNotice(str(R.string.added, truncate(cleanText(result.name), 40)))
                             },
+                            onStream = if (result.isFilmOrSeries) {
+                                { stream(result) }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -445,6 +467,14 @@ fun SearchScreen(
                     viewModel.addDownload(result)
                     selected = null
                     onNotice(str(R.string.added, truncate(cleanText(result.name), 40)))
+                },
+                onStream = if (result.isFilmOrSeries) {
+                    {
+                        selected = null
+                        stream(result)
+                    }
+                } else {
+                    null
                 },
                 onChooseFiles = {
                     onChooseFiles(result)
@@ -590,6 +620,8 @@ private fun ResultCard(
     nowSeconds: Long,
     onClick: () -> Unit,
     onDownload: () -> Unit,
+    /** Null for anything that is not a film or series. */
+    onStream: (() -> Unit)?,
 ) {
     Card(
         onClick = onClick,
@@ -648,8 +680,25 @@ private fun ResultCard(
                     }
                 }
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (onStream != null) {
+                    FilledIconButton(onClick = onStream, modifier = Modifier.size(44.dp)) {
+                        Icon(
+                            Icons.Rounded.PlayArrow,
+                            contentDescription = str(R.string.stream_action),
+                        )
+                    }
+                }
                 FilledIconButton(
+                    // Streaming is the main action where it is offered.
+                    colors = if (onStream != null) {
+                        IconButtonDefaults.filledTonalIconButtonColors()
+                    } else {
+                        IconButtonDefaults.filledIconButtonColors()
+                    },
                     onClick = onDownload,
                     enabled = canDownload,
                     modifier = Modifier.size(44.dp),
@@ -669,6 +718,8 @@ private fun ResultDetail(
     result: TorrentResult,
     nowSeconds: Long,
     onDownload: () -> Unit,
+    /** Null for anything that is not a film or series. */
+    onStream: (() -> Unit)?,
     onChooseFiles: () -> Unit,
     onCopy: () -> Unit,
     onDebrid: () -> Unit,
@@ -739,16 +790,36 @@ private fun ResultDetail(
         )
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = onDownload, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(str(R.string.download))
+            if (onStream != null) {
+                Button(onClick = onStream, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(str(R.string.stream_action))
+                }
+                FilledTonalButton(onClick = onDownload, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(str(R.string.download))
+                }
+            } else {
+                Button(onClick = onDownload, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(str(R.string.download))
+                }
             }
-            OutlinedButton(onClick = onCopy) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(8.dp))
-                Text(str(R.string.copy))
-            }
+        }
+        if (onStream != null) {
+            Text(
+                str(R.string.streaming_also_saves),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        OutlinedButton(onClick = onCopy, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.size(8.dp))
+            Text(str(R.string.copy))
         }
         OutlinedButton(
             onClick = onChooseFiles,

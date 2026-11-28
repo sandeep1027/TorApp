@@ -596,4 +596,6 @@
     <string name="of_on">%2$s में से %1$s चालू</string>
     <string name="expand">खोलें</string>
     <string name="collapse">बंद करें</string>
+    <string name="streaming_also_saves">डाउनलोड होते-होते चलना शुरू होता है। फ़ाइल आपके डिवाइस पर भी सहेजी जाती है।</string>
+    <string name="stream_action">स्ट्रीम करें</string>
 </resources>

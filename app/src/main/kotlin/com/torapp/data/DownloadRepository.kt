@@ -379,6 +379,40 @@ class DownloadRepository(
         return true
     }
 
+    /**
+     * Make sure a torrent is transferring so that it can be watched now, adding
+     * it if needed. Unlike a plain download it does not wait for a free slot;
+     * the network and charging rules still apply.
+     */
+    fun startForStreaming(
+        id: String,
+        name: String,
+        magnet: String,
+        source: String?,
+        sizeBytes: Long,
+    ) {
+        val existing = _downloads.value.firstOrNull { it.id == id }
+        if (existing == null) {
+            // Already in the library: there is nothing to fetch.
+            if (_history.value.any { it.id == id }) return
+            add(id, name, magnet, source, sizeBytes, startNow = true)
+            return
+        }
+        if (existing.status != DownloadStatus.PAUSED &&
+            existing.status != DownloadStatus.QUEUED &&
+            existing.status != DownloadStatus.FAILED
+        ) {
+            return
+        }
+        BackgroundWork.cancel(context, id)
+        val updated = updateRecord(id) {
+            it.copy(status = DownloadStatus.DOWNLOADING, scheduledAt = null, error = null)
+        } ?: return
+        startEngine(updated)
+        ensureTicker()
+        ensureService()
+    }
+
     /** Apply the chosen file set and start transferring. */
     fun startSelected(id: String, selectedIndices: Set<Int>): Boolean {
         val record = _downloads.value.firstOrNull { it.id == id } ?: return false
@@ -492,6 +526,7 @@ class DownloadRepository(
         sizeBytes: Long = 0,
         torrentFile: String? = null,
         selecting: Boolean = false,
+        startNow: Boolean = false,
     ) {
         val existing = _downloads.value.firstOrNull { it.id == id }
         if (existing != null) {
@@ -501,7 +536,7 @@ class DownloadRepository(
         }
         val dir = settings.ensureDownloadDir().absolutePath
         val max = settings.current.maxDownloads
-        val start = selecting || max <= 0 || activeCount() < max
+        val start = selecting || startNow || max <= 0 || activeCount() < max
         val record = DownloadRecord(
             id = id,
             name = name,

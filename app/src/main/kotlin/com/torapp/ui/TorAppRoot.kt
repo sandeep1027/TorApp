@@ -354,6 +354,13 @@ fun TorAppRoot(
                 composable("search") {
                     SearchScreen(
                         viewModel = searchVm,
+                        onStream = { id ->
+                            val active = container.repository.downloads.value.any {
+                                it.id == id && it.status != DownloadStatus.SEEDING
+                            }
+                            // A finished item plays from the library instead.
+                            if (active) navController.navigate("stream/$id") else playItem(id)
+                        },
                         debrid = container.debrid,
                         debridEnabled = settings.debridEnabled,
                         onNotice = { message ->

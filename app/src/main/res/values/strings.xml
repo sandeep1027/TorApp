@@ -597,4 +597,6 @@
     <string name="of_on">%1$s of %2$s on</string>
     <string name="expand">Expand</string>
     <string name="collapse">Collapse</string>
+    <string name="streaming_also_saves">Stream starts playing while it downloads. The file is also saved to your device.</string>
+    <string name="stream_action">Stream</string>
 </resources>

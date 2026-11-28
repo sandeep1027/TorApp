@@ -596,4 +596,6 @@
     <string name="of_on">%1$s sur %2$s activées</string>
     <string name="expand">Développer</string>
     <string name="collapse">Réduire</string>
+    <string name="streaming_also_saves">La lecture commence pendant le téléchargement. Le fichier est aussi enregistré sur votre appareil.</string>
+    <string name="stream_action">Lire</string>
 </resources>

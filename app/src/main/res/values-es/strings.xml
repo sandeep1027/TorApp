@@ -596,4 +596,6 @@
     <string name="of_on">%1$s de %2$s activadas</string>
     <string name="expand">Desplegar</string>
     <string name="collapse">Contraer</string>
+    <string name="streaming_also_saves">Se reproduce mientras se descarga. El archivo también se guarda en tu dispositivo.</string>
+    <string name="stream_action">Reproducir</string>
 </resources>
