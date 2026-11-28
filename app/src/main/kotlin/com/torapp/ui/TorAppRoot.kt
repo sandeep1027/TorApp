@@ -1,5 +1,9 @@
 package com.torapp.ui
 
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.Lifecycle
 import com.torapp.R
 import com.torapp.i18n.str
 import android.Manifest
@@ -101,6 +105,9 @@ private val TABS = listOf(
     Tab("settings", Icons.Rounded.Settings) { str(R.string.settings) },
 )
 
+private const val UPDATE_POLL_MILLIS = 60_000L
+private val PLAYER_ROUTES = listOf("player/", "stream/", "direct?")
+
 @Composable
 fun TorAppRoot(
     deepLinkRoute: String? = null,
@@ -115,11 +122,27 @@ fun TorAppRoot(
     val dismissedUpdate by container.settings.dismissedUpdate.collectAsStateWithLifecycle()
     val installerState by container.installer.state.collectAsStateWithLifecycle()
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
-    LaunchedEffect(Unit) {
-        container.installer.reset()
-        val info = runCatching { container.updateChecker.check() }.getOrNull()
-        if (info?.updateAvailable == true && info.latestCommit != dismissedUpdate) {
-            updateInfo = info
+    // Looked at on every return to the app, and now and then while it stays
+    // open, so that a new release does not wait for the app to be restarted.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val info = container.updateChecker.checkIfDue()
+                if (info?.updateAvailable == true &&
+                    info.latestCommit != container.settings.dismissedUpdate.value
+                ) {
+                    // A file fetched for an earlier release is no longer wanted.
+                    val state = container.installer.state.value
+                    if (state is UpdateInstallState.Ready &&
+                        state.version != info.latestVersion
+                    ) {
+                        container.installer.reset()
+                    }
+                    updateInfo = info
+                }
+                delay(UPDATE_POLL_MILLIS)
+            }
         }
     }
     val darkTheme = when (settings.theme) {
@@ -719,7 +742,10 @@ fun TorAppRoot(
             )
         }
 
-        updateInfo?.let { info ->
+        // Never over a video; it appears once the player is left.
+        val onScreen = navController.currentBackStackEntryAsState().value?.destination?.route
+        val playing = PLAYER_ROUTES.any { onScreen?.startsWith(it) == true }
+        updateInfo?.takeUnless { playing }?.let { info ->
             AlertDialog(
                 onDismissRequest = {
                     container.settings.dismissUpdate(info.latestCommit)

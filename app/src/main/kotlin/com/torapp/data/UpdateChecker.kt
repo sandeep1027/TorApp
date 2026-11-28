@@ -1,5 +1,6 @@
 package com.torapp.data
 
+import android.os.SystemClock
 import android.os.Build
 import com.torapp.BuildConfig
 import com.torapp.core.update.chooseApk
@@ -29,6 +30,24 @@ data class UpdateInfo(
  * version. A failure is silent; the app must still launch offline.
  */
 class UpdateChecker(private val fetcher: HttpFetcher) {
+    private var known: UpdateInfo? = null
+    private var nextCheckAt = 0L
+
+    /**
+     * The newest answer, asking GitHub again only when the last one is old: it
+     * limits how often an address may ask. After a failure it tries again
+     * sooner, and meanwhile the earlier answer stands.
+     */
+    suspend fun checkIfDue(now: Long = SystemClock.elapsedRealtime()): UpdateInfo? {
+        if (now < nextCheckAt) return known
+        // Set first, so that a second caller does not ask at the same time.
+        nextCheckAt = now + RETRY_MILLIS
+        val answer = runCatching { check() }.getOrNull() ?: return known
+        known = answer
+        nextCheckAt = now + FRESH_MILLIS
+        return answer
+    }
+
     suspend fun check(
         currentVersion: String = BuildConfig.VERSION_NAME,
         currentCommit: String = BuildConfig.GIT_COMMIT,
@@ -126,6 +145,8 @@ class UpdateChecker(private val fetcher: HttpFetcher) {
     }
 
     private companion object {
+        const val FRESH_MILLIS = 5 * 60_000L
+        const val RETRY_MILLIS = 60_000L
         const val REPO = "sandeep1027/TorApp"
         const val COMMITS_URL = "https://api.github.com/repos/$REPO/commits?sha=main&per_page=8"
         const val RELEASE_URL = "https://api.github.com/repos/$REPO/releases/latest"
