@@ -770,7 +770,8 @@ class DownloadRepository(
         val selected = media.getOrNull(mediaIndex) ?: return null
         val file = File(dir, selected.path)
         if (!file.isFile) return null
-        val complete = history != null
+        // An item being downloaded again is in history but not complete.
+        val complete = download == null || download.status == DownloadStatus.SEEDING
         val availability = if (complete) null else engine.fileAvailability(id, selected.torrentIndex)
         val size = when {
             complete -> file.length().takeIf { it > 0 } ?: selected.size
@@ -803,12 +804,16 @@ class DownloadRepository(
         }
     }
 
-    /** Whether an active torrent already has every piece covering this file range. */
-    fun rangeAvailable(id: String, mediaIndex: Int, start: Long, end: Long): Boolean {
-        val entry = streamEntry(id, mediaIndex) ?: return false
-        if (entry.complete) return true
-        if (entry.torrentFileIndex < 0) return false
-        return engine.isRangeAvailable(id, entry.torrentFileIndex, start, end) ?: false
+    /**
+     * Whether every byte of this file range is on disk, or null if the item is
+     * gone. Cheap enough to poll from the stream server.
+     */
+    fun rangeAvailable(id: String, torrentFileIndex: Int, start: Long, end: Long): Boolean? {
+        val download = _downloads.value.firstOrNull { it.id == id }
+            ?: return if (_history.value.any { it.id == id }) true else null
+        if (download.status == DownloadStatus.SEEDING) return true
+        if (torrentFileIndex < 0) return false
+        return engine.isRangeAvailable(id, torrentFileIndex, start, end) ?: false
     }
 
     /** Snapshot for the details screen; falls back to queue/history when no handle is attached. */

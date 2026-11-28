@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import com.torapp.data.DownloadRepository
 import com.torapp.data.StreamEntry
-import java.io.BufferedOutputStream
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.RandomAccessFile
@@ -190,7 +189,7 @@ class StreamServer(
                         "GET $id range=$start-$requestedEnd available=${initial.available}/${initial.size} " +
                             "complete=${initial.complete}",
                     )
-                    sendBody(socket, id, mediaIndex, initial, start, requestedEnd)
+                    sendBody(socket, id, initial, start, requestedEnd)
                 } finally {
                     active.decrementAndGet()
                     _activeStreams.value = active.get()
@@ -243,46 +242,39 @@ class StreamServer(
     private suspend fun sendBody(
         socket: Socket,
         id: String,
-        mediaIndex: Int,
         entry: StreamEntry,
         start: Long,
         end: Long,
     ) {
         RandomAccessFile(entry.file, "r").use { file ->
-            val out = BufferedOutputStream(socket.getOutputStream(), 64 * 1024)
+            // Unbuffered: bytes already downloaded must reach the player before
+            // this loop pauses to wait for the next piece.
+            val out = socket.getOutputStream()
             val buffer = ByteArray(64 * 1024)
             var offset = start
-            var sinceFlush = 0
             var lastProgress = System.currentTimeMillis()
             while (offset <= end && currentCoroutineContext().isActive) {
-                val current = repository.streamEntry(id, mediaIndex) ?: break
-                val chunkEnd = minOf(end, offset + RANGE_CHUNK - 1)
-                val available = current.complete ||
-                    repository.rangeAvailable(id, mediaIndex, offset, chunkEnd)
-                if (!available) {
-                    if (System.currentTimeMillis() - lastProgress > STREAM_STALL_MS) break
-                    if (!current.complete && current.torrentFileIndex >= 0) {
-                        repository.prioritizeStream(id, current.torrentFileIndex, offset)
-                    }
-                    delay(250)
-                    continue
+                val chunkEnd = minOf(end, offset + buffer.size - 1)
+                if (!entry.complete) {
+                    repository.prioritizeStream(id, entry.torrentFileIndex, offset)
                 }
-                val want = minOf(buffer.size.toLong(), chunkEnd - offset + 1).toInt()
-                file.seek(offset)
-                val read = file.read(buffer, 0, want)
+                val available = entry.complete ||
+                    (repository.rangeAvailable(id, entry.torrentFileIndex, offset, chunkEnd)
+                        ?: break)
+                val read = if (available) {
+                    file.seek(offset)
+                    file.read(buffer, 0, (chunkEnd - offset + 1).toInt())
+                } else {
+                    0
+                }
                 if (read <= 0) {
                     if (System.currentTimeMillis() - lastProgress > STREAM_STALL_MS) break
-                    delay(100)
+                    delay(200)
                     continue
                 }
                 out.write(buffer, 0, read)
                 offset += read
-                sinceFlush += read
                 lastProgress = System.currentTimeMillis()
-                if (sinceFlush >= 1 shl 20) {
-                    out.flush()
-                    sinceFlush = 0
-                }
             }
             out.flush()
         }
@@ -348,13 +340,15 @@ class StreamServer(
         return ByteRange(start, end.coerceAtMost(total - 1))
     }
 
-    private companion object {
-        const val TAG = "TorAppStream"
-        const val MAX_CLIENTS = 32
-        const val MAX_HEADERS = 64
-        const val HEADER_TIMEOUT_MS = 15_000
-        const val STREAM_STALL_MS = 20_000L
-        const val RANGE_CHUNK = 256 * 1024L
-        val ID_RE = Regex("^[a-f0-9]{40}$")
+    companion object {
+        /** How long a response waits for the next piece before giving up. */
+        const val STALL_TIMEOUT_MS = 120_000L
+
+        private const val TAG = "TorAppStream"
+        private const val MAX_CLIENTS = 32
+        private const val MAX_HEADERS = 64
+        private const val HEADER_TIMEOUT_MS = 15_000
+        private const val STREAM_STALL_MS = STALL_TIMEOUT_MS
+        private val ID_RE = Regex("^[a-f0-9]{40}$")
     }
 }

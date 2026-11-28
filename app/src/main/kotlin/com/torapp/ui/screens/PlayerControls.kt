@@ -1,0 +1,757 @@
+package com.torapp.ui.screens
+
+import android.app.Activity
+import android.media.AudioManager
+import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Brightness6
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.ui.AspectRatioFrameLayout
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+internal enum class GestureMode { SEEK, BRIGHTNESS, VOLUME }
+
+/** What the player shows about the torrent behind an in-progress stream. */
+internal data class StreamStatus(
+    /** Contiguous share of the playing file that is on disk, 0..1. */
+    val downloaded: Float,
+    val progress: Int,
+    val speed: String,
+    val peers: Int,
+    val paused: Boolean,
+    val queued: Boolean,
+) {
+    val summary: String
+        get() = when {
+            paused -> "Paused · $progress%"
+            queued -> "Queued · $progress%"
+            else -> listOf("$progress%", speed, "$peers peers")
+                .filter { it.isNotBlank() }
+                .joinToString(" · ")
+        }
+}
+
+private val Scrim = Color.Black
+private val Muted = Color.White.copy(alpha = 0.7f)
+
+/**
+ * Tap to show or hide controls, double tap a side to skip ten seconds, drag
+ * sideways to seek, and drag vertically for brightness (left) or volume (right).
+ */
+@Composable
+internal fun PlayerGestureLayer(
+    player: Player,
+    activity: Activity?,
+    audioManager: AudioManager?,
+    onTap: () -> Unit,
+    onFeedback: (GestureMode, String) -> Unit,
+) {
+    val currentOnTap by rememberUpdatedState(onTap)
+    val currentOnFeedback by rememberUpdatedState(onFeedback)
+    val lastTap = remember { LongArray(1) }
+    val lastTapX = remember { FloatArray(1) }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(player, activity) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val start = down.position
+                    var last = start
+                    var total = Offset.Zero
+                    var mode: GestureMode? = null
+                    var seekStart = 0L
+                    var seekTarget = 0L
+                    var brightnessStart = 0.5f
+                    var volumeStart = 0
+                    var maxVolume = 1
+                    var up = false
+                    val slop = viewConfiguration.touchSlop
+
+                    while (!up) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        total += change.positionChange()
+                        last = change.position
+                        if (mode == null && total.getDistance() > slop) {
+                            mode = when {
+                                abs(total.x) > abs(total.y) -> GestureMode.SEEK
+                                start.x < size.width / 2f -> GestureMode.BRIGHTNESS
+                                else -> GestureMode.VOLUME
+                            }
+                            seekStart = player.currentPosition.coerceAtLeast(0L)
+                            seekTarget = seekStart
+                            brightnessStart = activity?.window?.attributes?.screenBrightness
+                                ?.takeIf { it >= 0f } ?: 0.5f
+                            volumeStart = audioManager
+                                ?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
+                            maxVolume = audioManager
+                                ?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                ?.coerceAtLeast(1) ?: 1
+                        }
+
+                        when (mode) {
+                            GestureMode.SEEK -> {
+                                val delta = (total.x / size.width * 120_000f).toLong()
+                                seekTarget = (seekStart + delta).coerceIn(0L, player.seekLimit())
+                                currentOnFeedback(
+                                    GestureMode.SEEK,
+                                    "${formatTime(seekTarget)}  (${signedSeconds(seekTarget - seekStart)})",
+                                )
+                            }
+                            GestureMode.BRIGHTNESS -> {
+                                val value = (brightnessStart - total.y / size.height * 0.9f)
+                                    .coerceIn(0.02f, 1f)
+                                activity?.window?.let { window ->
+                                    window.attributes = window.attributes.apply {
+                                        screenBrightness = value
+                                    }
+                                }
+                                currentOnFeedback(
+                                    GestureMode.BRIGHTNESS,
+                                    "${(value * 100).roundToInt()}%",
+                                )
+                            }
+                            GestureMode.VOLUME -> {
+                                val value = (volumeStart - total.y / size.height * maxVolume)
+                                    .roundToInt()
+                                    .coerceIn(0, maxVolume)
+                                audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, value, 0)
+                                currentOnFeedback(
+                                    GestureMode.VOLUME,
+                                    "${(value * 100f / maxVolume).roundToInt()}%",
+                                )
+                            }
+                            null -> Unit
+                        }
+
+                        if (mode != null) change.consume()
+                        if (!change.pressed) up = true
+                    }
+
+                    when (mode) {
+                        GestureMode.SEEK -> player.seekTo(seekTarget)
+                        GestureMode.BRIGHTNESS, GestureMode.VOLUME -> Unit
+                        null -> {
+                            if ((last - start).getDistance() > slop) return@awaitEachGesture
+                            val now = SystemClock.uptimeMillis()
+                            val sameSpot = abs(start.x - lastTapX[0]) < size.width * 0.2f
+                            if (now - lastTap[0] < 320L && sameSpot) {
+                                val delta = if (start.x < size.width / 2f) -10_000L else 10_000L
+                                player.seekBy(delta)
+                                currentOnFeedback(
+                                    GestureMode.SEEK,
+                                    if (delta < 0) "-10s" else "+10s",
+                                )
+                                lastTap[0] = 0L
+                            } else {
+                                lastTap[0] = now
+                                lastTapX[0] = start.x
+                                currentOnTap()
+                            }
+                        }
+                    }
+                }
+            },
+    )
+}
+
+@Composable
+internal fun PlayerControlsOverlay(
+    visible: Boolean,
+    title: String,
+    subtitle: String,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    position: Long,
+    duration: Long,
+    buffered: Long,
+    stream: StreamStatus?,
+    resizeMode: Int,
+    hasPrevious: Boolean,
+    hasNext: Boolean,
+    showPlaylist: Boolean,
+    showPip: Boolean,
+    onBack: () -> Unit,
+    onPlayPause: () -> Unit,
+    onSeekBy: (Long) -> Unit,
+    onScrub: (Long) -> Unit,
+    onScrubFinished: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onPlaylist: () -> Unit,
+    onTracks: () -> Unit,
+    onSettings: () -> Unit,
+    onResize: () -> Unit,
+    onPip: () -> Unit,
+) {
+    AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Scrim.copy(alpha = 0.75f),
+                        0.3f to Scrim.copy(alpha = 0.25f),
+                        0.65f to Scrim.copy(alpha = 0.25f),
+                        1f to Scrim.copy(alpha = 0.85f),
+                    ),
+                ),
+        ) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ControlButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (showPlaylist) {
+                    ControlButton(Icons.AutoMirrored.Rounded.PlaylistPlay, "Playlist", onPlaylist)
+                }
+                ControlButton(Icons.Rounded.Subtitles, "Subtitles and tracks", onTracks)
+                if (showPip) {
+                    ControlButton(Icons.Rounded.PictureInPictureAlt, "Picture in picture", onPip)
+                }
+                ControlButton(Icons.Rounded.Settings, "Playback settings", onSettings)
+            }
+
+            Row(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (hasPrevious || hasNext) {
+                    ControlButton(
+                        Icons.Rounded.SkipPrevious,
+                        "Previous item",
+                        onPrevious,
+                        enabled = hasPrevious,
+                        size = 52,
+                    )
+                }
+                ControlButton(Icons.Rounded.Replay10, "Back 10 seconds", { onSeekBy(-10_000L) }, size = 56)
+                Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
+                    // The buffering spinner is drawn by the status overlay.
+                    if (!isBuffering) {
+                        IconButton(
+                            onClick = onPlayPause,
+                            modifier = Modifier
+                                .size(76.dp)
+                                .background(Scrim.copy(alpha = 0.55f), CircleShape),
+                        ) {
+                            Icon(
+                                if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = Color.White,
+                                modifier = Modifier.size(48.dp),
+                            )
+                        }
+                    }
+                }
+                ControlButton(Icons.Rounded.Forward10, "Forward 10 seconds", { onSeekBy(10_000L) }, size = 56)
+                if (hasPrevious || hasNext) {
+                    ControlButton(
+                        Icons.Rounded.SkipNext,
+                        "Next item",
+                        onNext,
+                        enabled = hasNext,
+                        size = 52,
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = formatTime(position) + " / " +
+                            if (duration > 0L) formatTime(duration) else "--:--",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                    )
+                    if (stream != null) {
+                        Surface(color = Color.White.copy(alpha = 0.14f), shape = CircleShape) {
+                            Text(
+                                text = stream.summary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onResize) {
+                        Icon(
+                            Icons.Rounded.AspectRatio,
+                            contentDescription = "Resize",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text("  " + resizeLabel(resizeMode), color = Color.White)
+                    }
+                }
+                SeekBar(
+                    position = position,
+                    duration = duration,
+                    buffered = buffered,
+                    downloaded = stream?.downloaded,
+                    onScrub = onScrub,
+                    onScrubFinished = onScrubFinished,
+                    onSeekBy = onSeekBy,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControlButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    size: Int = 48,
+) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(size.dp)) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = if (enabled) Color.White else Color.White.copy(alpha = 0.35f),
+            modifier = Modifier.size((size * 0.6f).dp),
+        )
+    }
+}
+
+/** Played, buffered and (while streaming) downloaded progress on one track. */
+@Composable
+private fun SeekBar(
+    position: Long,
+    duration: Long,
+    buffered: Long,
+    downloaded: Float?,
+    onScrub: (Long) -> Unit,
+    onScrubFinished: () -> Unit,
+    onSeekBy: (Long) -> Unit,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val scrub by rememberUpdatedState(onScrub)
+    val finish by rememberUpdatedState(onScrubFinished)
+    var dragging by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    fun fraction(value: Long): Float =
+        if (duration > 0L) (value.toFloat() / duration).coerceIn(0f, 1f) else 0f
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (event.key) {
+                    Key.DirectionLeft -> onSeekBy(-10_000L)
+                    Key.DirectionRight -> onSeekBy(10_000L)
+                    else -> return@onKeyEvent false
+                }
+                true
+            }
+            .focusable()
+            .semantics {
+                contentDescription = "Seek bar"
+                progressBarRangeInfo = ProgressBarRangeInfo(fraction(position), 0f..1f)
+                setProgress { target ->
+                    if (duration <= 0L) return@setProgress false
+                    scrub((target.coerceIn(0f, 1f) * duration).toLong())
+                    finish()
+                    true
+                }
+            }
+            .pointerInput(duration) {
+                if (duration <= 0L) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    fun report(x: Float) {
+                        val inset = 8.dp.toPx()
+                        val width = (size.width - inset * 2).coerceAtLeast(1f)
+                        scrub((((x - inset) / width).coerceIn(0f, 1f) * duration).toLong())
+                    }
+                    dragging = true
+                    down.consume()
+                    report(down.position.x)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        report(change.position.x)
+                        change.consume()
+                        if (!change.pressed) break
+                    }
+                    dragging = false
+                    finish()
+                }
+            },
+    ) {
+        val inset = 8.dp.toPx()
+        val width = size.width - inset * 2
+        val thickness = if (dragging || focused) 8.dp.toPx() else 5.dp.toPx()
+        val top = center.y - thickness / 2
+        fun bar(share: Float, color: Color) {
+            if (share <= 0f) return
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(inset, top),
+                size = Size(width * share, thickness),
+                cornerRadius = CornerRadius(thickness / 2),
+            )
+        }
+        bar(1f, Color.White.copy(alpha = 0.18f))
+        downloaded?.let { bar(it.coerceIn(0f, 1f), Color.White.copy(alpha = 0.38f)) }
+        bar(fraction(buffered), Color.White.copy(alpha = 0.6f))
+        bar(fraction(position), accent)
+        drawCircle(
+            color = accent,
+            radius = if (dragging || focused) 11.dp.toPx() else 7.dp.toPx(),
+            center = Offset(inset + width * fraction(position), center.y),
+        )
+    }
+}
+
+/** Centre spinner, with an explanation when playback is waiting on the torrent. */
+@Composable
+internal fun BufferingStatus(
+    stream: StreamStatus?,
+    modifier: Modifier = Modifier,
+    onResume: () -> Unit,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (stream?.paused != true) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(52.dp),
+                color = Color.White,
+                strokeWidth = 4.dp,
+            )
+        }
+        if (stream != null) {
+            Surface(color = Scrim.copy(alpha = 0.75f), shape = RoundedCornerShape(12.dp)) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = when {
+                            stream.paused -> "Download paused"
+                            stream.queued -> "Waiting for a download slot"
+                            else -> "Waiting for this part to download"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(stream.summary, style = MaterialTheme.typography.labelMedium, color = Muted)
+                    if (stream.paused) {
+                        Button(onClick = onResume) { Text("Resume download") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun GestureFeedback(mode: GestureMode, text: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = Scrim.copy(alpha = 0.78f),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = when (mode) {
+                    GestureMode.SEEK ->
+                        if (text.contains('-')) Icons.Rounded.Replay10 else Icons.Rounded.Forward10
+                    GestureMode.BRIGHTNESS -> Icons.Rounded.Brightness6
+                    GestureMode.VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp
+                },
+                contentDescription = null,
+                tint = Color.White,
+            )
+            Text(text, color = Color.White, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+@Composable
+internal fun PlaybackError(
+    message: String,
+    modifier: Modifier = Modifier,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+) {
+    Column(
+        modifier = modifier.padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            Icons.Rounded.ErrorOutline,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(48.dp),
+        )
+        Text("Playback failed", color = Color.White, style = MaterialTheme.typography.titleLarge)
+        Text(
+            message,
+            color = Muted,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = onRetry) { Text("Retry") }
+            TextButton(onClick = onBack) { Text("Back") }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun PlaybackSettingsSheet(
+    speed: Float,
+    onSpeed: (Float) -> Unit,
+    resizeMode: Int,
+    onResizeMode: (Int) -> Unit,
+    sleepMinutes: Int?,
+    onSleep: (Int?) -> Unit,
+    audioOnly: Boolean,
+    onAudioOnly: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Playback settings", style = MaterialTheme.typography.titleLarge)
+            Text("Speed", style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { option ->
+                    FilterChip(
+                        selected = speed == option,
+                        onClick = { onSpeed(option) },
+                        label = { Text(if (option == 1f) "Normal" else "${option}x") },
+                    )
+                }
+            }
+            Text("Picture size", style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RESIZE_MODES.forEach { mode ->
+                    FilterChip(
+                        selected = resizeMode == mode,
+                        onClick = { onResizeMode(mode) },
+                        label = { Text(resizeLabel(mode)) },
+                    )
+                }
+            }
+            Text("Sleep timer", style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(null, 15, 30, 45, 60).forEach { minutes ->
+                    FilterChip(
+                        selected = sleepMinutes == minutes,
+                        onClick = { onSleep(minutes) },
+                        label = { Text(if (minutes == null) "Off" else "$minutes min") },
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Audio only", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Turn the video track off",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = audioOnly, onCheckedChange = onAudioOnly)
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private val RESIZE_MODES = listOf(
+    AspectRatioFrameLayout.RESIZE_MODE_FIT,
+    AspectRatioFrameLayout.RESIZE_MODE_FILL,
+    AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+    AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH,
+)
+
+internal fun nextResizeMode(mode: Int): Int =
+    RESIZE_MODES[(RESIZE_MODES.indexOf(mode) + 1) % RESIZE_MODES.size]
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun resizeLabel(mode: Int): String = when (mode) {
+    AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Fill"
+    AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Zoom"
+    AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH -> "Fixed width"
+    else -> "Fit"
+}
+
+private fun Player.seekLimit(): Long =
+    duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: Long.MAX_VALUE
+
+internal fun Player.seekBy(deltaMs: Long) {
+    seekTo((currentPosition + deltaMs).coerceIn(0L, seekLimit()))
+}
+
+internal fun formatTime(ms: Long): String {
+    if (ms <= 0L) return "0:00"
+    val totalSeconds = ms / 1000
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        "%d:%02d:%02d".format(hours, minutes, seconds)
+    } else {
+        "%d:%02d".format(minutes, seconds)
+    }
+}
+
+private fun signedSeconds(deltaMs: Long): String {
+    val seconds = (abs(deltaMs) / 1000).coerceAtLeast(1)
+    return if (deltaMs < 0) "-${seconds}s" else "+${seconds}s"
+}

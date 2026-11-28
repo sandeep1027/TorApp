@@ -35,6 +35,7 @@ class LibtorrentEngine : TorrentEngine {
 
     private val lock = Any()
     private val accessLock = Any()
+    private val pieces = PieceTracker()
     @Volatile
     private var session: SessionManager? = null
     @Volatile
@@ -134,6 +135,7 @@ class LibtorrentEngine : TorrentEngine {
     }
 
     override fun remove(id: String) {
+        pieces.remove(id)
         val manager = session ?: return
         val handle = find(manager, id) ?: return
         runCatching { manager.remove(handle) }
@@ -167,56 +169,10 @@ class LibtorrentEngine : TorrentEngine {
     }
 
     override fun fileAvailability(id: String, fileIndex: Int): FileAvailability? =
-        synchronized(accessLock) {
-            val handle = handle(id) ?: return@synchronized null
-            runCatching {
-                val info = handle.torrentFile()
-                val storage = info.files()
-                if (fileIndex !in 0 until storage.numFiles()) return@runCatching null
-                val total = storage.fileSize(fileIndex)
-                if (total <= 0) return@runCatching null
-                val status = handle.status(TorrentHandle.QUERY_PIECES)
-                if (status.isFinished() || status.progress() >= 1f) {
-                    return@runCatching FileAvailability(total, total)
-                }
-                val pieces = status.pieces()
-                val pieceCount = pieces.size()
-                if (pieceCount <= 0) return@runCatching FileAvailability(total, 0)
-                val pieceLength = info.pieceLength().coerceAtLeast(1)
-                val fileOffset = storage.fileOffset(fileIndex)
-                val firstPiece = (fileOffset / pieceLength).toInt()
-                    .coerceIn(0, pieceCount - 1)
-                val lastPiece = ((fileOffset + total - 1) / pieceLength).toInt()
-                    .coerceIn(firstPiece, pieceCount - 1)
-                var piece = firstPiece
-                while (piece <= lastPiece && pieces.getBit(piece)) piece++
-                val available = if (piece > lastPiece) {
-                    total
-                } else {
-                    ((piece.toLong() * pieceLength) - fileOffset).coerceIn(0, total)
-                }
-                FileAvailability(total, available)
-            }.getOrNull()
-        }
+        pieces.availability(id, fileIndex) { handle(id) }
 
     override fun prioritizeStream(id: String, fileIndex: Int, byteOffset: Long) {
-        synchronized(accessLock) {
-            val handle = handle(id) ?: return
-            runCatching {
-                val info = handle.torrentFile()
-                val storage = info.files()
-                if (fileIndex !in 0 until storage.numFiles()) return
-                val pieceLength = info.pieceLength().coerceAtLeast(1)
-                val piece = ((storage.fileOffset(fileIndex) + byteOffset) / pieceLength).toInt()
-                // A stream should win over the normal download order: force
-                // sequential mode, start at the requested piece, and put the
-                // media file at top priority so earlier subtitle files do not
-                // hold back playback.
-                handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD, TorrentFlags.SEQUENTIAL_DOWNLOAD)
-                handle.setSequentialRange(piece)
-                handle.filePriority(fileIndex, Priority.TOP_PRIORITY)
-            }
-        }
+        runCatching { pieces.prioritize(id, fileIndex, byteOffset) { handle(id) } }
     }
 
     override fun isRangeAvailable(
@@ -224,30 +180,7 @@ class LibtorrentEngine : TorrentEngine {
         fileIndex: Int,
         start: Long,
         end: Long,
-    ): Boolean? = synchronized(accessLock) {
-        val handle = handle(id) ?: return@synchronized null
-        runCatching {
-            if (start < 0 || end < start) return@runCatching false
-            val info = handle.torrentFile()
-            val storage = info.files()
-            if (fileIndex !in 0 until storage.numFiles()) return@runCatching false
-            val total = storage.fileSize(fileIndex)
-            if (total <= 0 || start >= total) return@runCatching false
-            val status = handle.status(TorrentHandle.QUERY_PIECES)
-            if (status.isFinished() || status.progress() >= 1f) return@runCatching true
-            val pieces = status.pieces()
-            val pieceCount = pieces.size()
-            if (pieceCount <= 0) return@runCatching false
-            val pieceLength = info.pieceLength().coerceAtLeast(1)
-            val fileOffset = storage.fileOffset(fileIndex)
-            val lastByte = end.coerceAtMost(total - 1)
-            val firstPiece = ((fileOffset + start) / pieceLength).toInt()
-                .coerceIn(0, pieceCount - 1)
-            val lastPiece = ((fileOffset + lastByte) / pieceLength).toInt()
-                .coerceIn(firstPiece, pieceCount - 1)
-            (firstPiece..lastPiece).all { pieces.getBit(it) }
-        }.getOrDefault(false)
-    }
+    ): Boolean? = pieces.isRangeAvailable(id, fileIndex, start, end) { handle(id) }
 
     override fun details(id: String): TorrentDetail? = synchronized(accessLock) {
         val handle = handle(id) ?: return@synchronized null
@@ -412,6 +345,8 @@ class LibtorrentEngine : TorrentEngine {
     }
 
     override fun recheck(id: String) {
+        // A recheck can invalidate pieces that were cached as present.
+        pieces.remove(id)
         synchronized(accessLock) {
             runCatching { handle(id)?.forceRecheck() }
         }
@@ -434,6 +369,7 @@ class LibtorrentEngine : TorrentEngine {
         synchronized(lock) {
             val manager = session
             session = null
+            pieces.clear()
             if (manager != null) {
                 runCatching { manager.removeListener(listener) }
                 runCatching { manager.stop() }

@@ -8,68 +8,41 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.net.Uri
-import android.os.SystemClock
 import android.util.Rational
 import android.view.LayoutInflater
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AspectRatio
-import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Forward10
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlaylistPlay
-import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -95,16 +68,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
@@ -133,6 +102,17 @@ import com.torapp.R
 import com.torapp.TorApp
 import com.torapp.data.resolveMediaFiles
 import com.torapp.data.SubtitleResult
+import com.torapp.data.DownloadStatus
+import com.torapp.stream.StreamServer
+import com.torapp.core.format.formatBytesPerSec
+import androidx.activity.ComponentActivity
+import androidx.core.app.PictureInPictureModeChangedInfo
+import androidx.core.util.Consumer
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.torapp.player.OffsetRenderersFactory
 import com.torapp.player.PlaybackBridge
 import com.torapp.player.PlaybackService
@@ -140,8 +120,6 @@ import com.torapp.player.SubtitleOffsetState
 import com.torapp.stream.StreamService
 import com.torapp.ui.components.EmptyState
 import java.io.File
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -170,12 +148,38 @@ fun PlayerScreen(
     val files = remember(historyRecord, stream, isDirect) {
         if (stream || isDirect) emptyList() else historyRecord?.let(::resolveMediaFiles).orEmpty()
     }
-    val streamUrl = remember(stream, id) {
-        if (stream) container.streamServer.urlFor(id, 0) else null
+    // Resolving touches the torrent engine and disk, so it stays off the main
+    // thread, and it retries until a magnet has its metadata and a file.
+    var streamSource by remember(stream, id) { mutableStateOf<Pair<String, File>?>(null) }
+    var downloadedShare by remember(stream, id) { mutableFloatStateOf(0f) }
+    LaunchedEffect(stream, id) {
+        if (!stream) return@LaunchedEffect
+        while (true) {
+            withContext(Dispatchers.IO) {
+                val entry = container.repository.streamEntry(id, 0) ?: return@withContext null
+                val url = container.streamServer.urlFor(id, 0) ?: return@withContext null
+                url to entry
+            }?.let { (url, entry) ->
+                if (streamSource == null) streamSource = url to entry.file
+                downloadedShare = (entry.available.toFloat() / entry.size).coerceIn(0f, 1f)
+            }
+            delay(1_000)
+        }
     }
-    val streamFile = remember(stream, id) {
-        if (stream) container.repository.streamEntry(id, 0)?.file else null
-    }
+    val streamUrl = streamSource?.first
+    val streamFile = streamSource?.second
+    val streamStatus = downloadRecord
+        ?.takeIf { stream && it.status != DownloadStatus.SEEDING }
+        ?.let {
+            StreamStatus(
+                downloaded = downloadedShare,
+                progress = it.progress,
+                speed = formatBytesPerSec(it.speed),
+                peers = it.peers,
+                paused = it.status == DownloadStatus.PAUSED,
+                queued = it.status == DownloadStatus.QUEUED,
+            )
+        }
     val mediaItems = remember(files, streamUrl, directUrl, streamFile, recordTitle) {
         when {
             directUrl != null -> listOf(buildMediaItem(Uri.parse(directUrl), null, recordTitle))
@@ -189,7 +193,8 @@ fun PlayerScreen(
 
     var showPlaylist by remember { mutableStateOf(false) }
     var showTracks by remember { mutableStateOf(false) }
-    var speedMenu by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var inPip by remember { mutableStateOf(false) }
     var currentIndex by remember { mutableIntStateOf(0) }
     var controlsVisible by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -240,17 +245,12 @@ fun PlayerScreen(
     var nextCountdown by remember { mutableStateOf<Int?>(null) }
     var countdownJob by remember { mutableStateOf<Job?>(null) }
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
-    }
     var audioOnly by remember { mutableStateOf(false) }
-    var sleepMenu by remember { mutableStateOf(false) }
+    var sleepMinutes by remember { mutableStateOf<Int?>(null) }
     var sleepUntil by remember { mutableStateOf<Long?>(null) }
     var dragPosition by remember { mutableStateOf<Long?>(null) }
     var gestureMode by remember { mutableStateOf<GestureMode?>(null) }
     var gestureText by remember { mutableStateOf("") }
-    val lastTapAt = remember { mutableLongStateOf(0L) }
-    val lastTapX = remember { mutableFloatStateOf(0f) }
 
     if (!isDirect && historyRecord == null && downloadRecord == null) {
         EmptyState(
@@ -265,14 +265,19 @@ fun PlayerScreen(
 
     if (stream && streamUrl == null) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            EmptyState(
-                icon = Icons.Rounded.VideoLibrary,
-                title = "Stream not ready",
-                body = "Torrent metadata and at least one media file are required before streaming can start.",
+            CircularProgressIndicator(color = Color.White)
+            Spacer(Modifier.height(16.dp))
+            Text("Preparing stream…", color = Color.White, style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Waiting for the torrent's file list",
+                color = Color.White.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.bodySmall,
             )
             TextButton(onClick = onBack) { Text("Back") }
         }
@@ -300,10 +305,19 @@ fun PlayerScreen(
     }
 
     val player = remember {
-        ExoPlayer.Builder(
+        val builder = ExoPlayer.Builder(
             context,
             OffsetRenderersFactory(context) { subtitleOffsetState.micros() },
-        ).build()
+        )
+        if (stream) {
+            val http = DefaultHttpDataSource.Factory()
+                .setReadTimeoutMs((StreamServer.STALL_TIMEOUT_MS + 30_000L).toInt())
+            builder.setMediaSourceFactory(
+                DefaultMediaSourceFactory(context)
+                    .setDataSourceFactory(DefaultDataSource.Factory(context, http)),
+            )
+        }
+        builder.build()
     }
     val exoPlayer = player
     val playerScope = rememberCoroutineScope()
@@ -463,6 +477,7 @@ fun PlayerScreen(
         if (sleepUntil == target) {
             player.pause()
             sleepUntil = null
+            sleepMinutes = null
         }
     }
 
@@ -594,11 +609,28 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, isPlaying, showPlaylist, showTracks, speedMenu, dragPosition) {
-        if (controlsVisible && isPlaying && !showPlaylist && !showTracks && !speedMenu && dragPosition == null) {
+    val sheetOpen = showPlaylist || showTracks || showSettings
+    LaunchedEffect(controlsVisible, isPlaying, sheetOpen, dragPosition) {
+        if (controlsVisible && isPlaying && !sheetOpen && dragPosition == null) {
             delay(3500)
             controlsVisible = false
         }
+    }
+    // With the controls hidden the remote drives playback from the root.
+    LaunchedEffect(controlsVisible) {
+        if (!controlsVisible) runCatching { focusRequester.requestFocus() }
+    }
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    DisposableEffect(activity) {
+        val host = activity as? ComponentActivity
+        val listener = Consumer<PictureInPictureModeChangedInfo> {
+            inPip = it.isInPictureInPictureMode
+        }
+        host?.addOnPictureInPictureModeChangedListener(listener)
+        onDispose { host?.removeOnPictureInPictureModeChangedListener(listener) }
     }
 
     LaunchedEffect(gestureMode, gestureText) {
@@ -627,11 +659,14 @@ fun PlayerScreen(
     }
 
     val enterPip: () -> Unit = {
-        activity?.enterPictureInPictureMode(
-            PictureInPictureParams.Builder()
-                .setAspectRatio(Rational(16, 9))
-                .build(),
-        )
+        // Throws on devices that do not support picture in picture.
+        runCatching {
+            activity?.enterPictureInPictureMode(
+                PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build(),
+            )
+        }
         Unit
     }
 
@@ -644,26 +679,24 @@ fun PlayerScreen(
             .semantics { contentDescription = "Video player" }
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                when (event.key) {
-                    Key.DirectionCenter, Key.Enter, Key.MediaPlayPause -> {
-                        if (player.isPlaying) player.pause() else player.play()
-                        controlsVisible = true
-                        true
-                    }
-                    Key.DirectionLeft -> {
-                        player.seekBy(-10_000L)
-                        true
-                    }
-                    Key.DirectionRight -> {
-                        player.seekBy(10_000L)
-                        true
-                    }
-                    Key.DirectionUp, Key.DirectionDown -> {
-                        controlsVisible = true
-                        true
-                    }
-                    else -> false
+                val toggle = { if (player.isPlaying) player.pause() else player.play() }
+                if (event.key == Key.MediaPlayPause) {
+                    toggle()
+                    controlsVisible = true
+                    return@onKeyEvent true
                 }
+                if (controlsVisible) return@onKeyEvent false
+                when (event.key) {
+                    Key.DirectionCenter, Key.Enter -> {
+                        toggle()
+                        controlsVisible = true
+                    }
+                    Key.DirectionLeft -> player.seekBy(-10_000L)
+                    Key.DirectionRight -> player.seekBy(10_000L)
+                    Key.DirectionUp, Key.DirectionDown -> controlsVisible = true
+                    else -> return@onKeyEvent false
+                }
+                true
             },
     ) {
         AndroidView(
@@ -701,454 +734,151 @@ fun PlayerScreen(
             },
         )
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(player, activity) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val start = down.position
-                        var last = start
-                        var total = Offset.Zero
-                        var mode: GestureMode? = null
-                        var seekStart = 0L
-                        var seekMax = Long.MAX_VALUE
-                        var seekTarget = 0L
-                        var brightnessStart = 0.5f
-                        var volumeStart = 0
-                        var maxVolume = 1
-                        var up = false
-                        val slop = viewConfiguration.touchSlop
-
-                        while (!up) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            total += change.positionChange()
-                            last = change.position
-                            if (mode == null && total.getDistance() > slop) {
-                                mode = when {
-                                    abs(total.x) > abs(total.y) -> GestureMode.SEEK
-                                    start.x < size.width / 2f -> GestureMode.BRIGHTNESS
-                                    else -> GestureMode.VOLUME
-                                }
-                                gestureMode = mode
-                                gestureText = ""
-                                when (mode) {
-                                    GestureMode.SEEK -> {
-                                        seekStart = player.currentPosition.coerceAtLeast(0L)
-                                        seekMax = player.duration
-                                            .takeIf { it != C.TIME_UNSET && it > 0L }
-                                            ?: Long.MAX_VALUE
-                                        seekTarget = seekStart
-                                    }
-                                    GestureMode.BRIGHTNESS -> {
-                                        brightnessStart = activity?.window?.attributes
-                                            ?.screenBrightness
-                                            ?.takeIf { it >= 0f }
-                                            ?: 0.5f
-                                    }
-                                    GestureMode.VOLUME -> {
-                                        volumeStart = audioManager
-                                            ?.getStreamVolume(AudioManager.STREAM_MUSIC)
-                                            ?: 0
-                                        maxVolume = audioManager
-                                            ?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                                            ?.coerceAtLeast(1)
-                                            ?: 1
-                                    }
-                                }
-                            }
-
-                            when (mode) {
-                                GestureMode.SEEK -> {
-                                    val deltaMs = (total.x / size.width * 120_000f).toLong()
-                                    seekTarget = (seekStart + deltaMs).coerceIn(0L, seekMax)
-                                    gestureText = signedSeconds(seekTarget - seekStart)
-                                }
-                                GestureMode.BRIGHTNESS -> {
-                                    val value = (brightnessStart - total.y / size.height * 0.9f)
-                                        .coerceIn(0.02f, 1f)
-                                    activity?.window?.let { window ->
-                                        window.attributes = window.attributes.apply {
-                                            screenBrightness = value
-                                        }
-                                    }
-                                    gestureText = "${(value * 100).roundToInt()}%"
-                                }
-                                GestureMode.VOLUME -> {
-                                    val value = (volumeStart - total.y / size.height * maxVolume)
-                                        .roundToInt()
-                                        .coerceIn(0, maxVolume)
-                                    audioManager?.setStreamVolume(
-                                        AudioManager.STREAM_MUSIC,
-                                        value,
-                                        0,
-                                    )
-                                    gestureText = "${(value * 100f / maxVolume).roundToInt()}%"
-                                }
-                                null -> Unit
-                            }
-
-                            if (mode != null) change.consume()
-                            if (!change.pressed) up = true
-                        }
-
-                        when (mode) {
-                            GestureMode.SEEK -> player.seekTo(seekTarget)
-                            GestureMode.BRIGHTNESS, GestureMode.VOLUME -> Unit
-                            null -> {
-                                if ((last - start).getDistance() > slop) return@awaitEachGesture
-                                val now = SystemClock.uptimeMillis()
-                                val sameSpot = abs(start.x - lastTapX.floatValue) < size.width * 0.2f
-                                if (now - lastTapAt.longValue < 320L && sameSpot) {
-                                    val delta = if (start.x < size.width / 2f) -10_000L else 10_000L
-                                    val max = player.duration
-                                        .takeIf { it != C.TIME_UNSET && it > 0L }
-                                        ?: Long.MAX_VALUE
-                                    player.seekTo((player.currentPosition + delta).coerceIn(0L, max))
-                                    gestureMode = GestureMode.SEEK
-                                    gestureText = if (delta < 0) "-10s" else "+10s"
-                                    lastTapAt.longValue = 0L
-                                } else {
-                                    lastTapAt.longValue = now
-                                    lastTapX.floatValue = start.x
-                                    controlsVisible = !controlsVisible
-                                }
-                            }
-                        }
-                    }
+        if (!inPip) {
+            PlayerGestureLayer(
+                player = player,
+                activity = activity,
+                audioManager = audioManager,
+                onTap = { controlsVisible = !controlsVisible },
+                onFeedback = { mode, text ->
+                    gestureMode = mode
+                    gestureText = text
                 },
-        )
-
-        if (isBuffering && error == null) {
-            CircularProgressIndicator(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(46.dp),
-                color = Color.White,
-                strokeWidth = 3.dp,
             )
-        }
 
-        AnimatedVisibility(visible = controlsVisible && error == null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.82f),
-                            0.25f to Color.Transparent,
-                            0.72f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.88f),
-                        ),
-                    ),
-            ) {
-                Row(
+            PlayerControlsOverlay(
+                visible = controlsVisible && error == null,
+                title = when {
+                    isDirect -> directTitle ?: "Debrid stream"
+                    stream -> recordTitle
+                    else -> files.getOrNull(currentIndex)?.name ?: recordTitle
+                },
+                subtitle = when {
+                    isDirect -> "Debrid direct stream"
+                    streamStatus != null -> "Streaming while downloading"
+                    stream -> "Local stream"
+                    else -> "${currentIndex + 1} of ${files.size} · $recordTitle"
+                },
+                isPlaying = isPlaying,
+                isBuffering = isBuffering,
+                position = dragPosition ?: position,
+                duration = duration,
+                buffered = buffered,
+                stream = streamStatus,
+                resizeMode = resizeMode,
+                hasPrevious = currentIndex > 0,
+                hasNext = currentIndex < mediaItems.lastIndex,
+                showPlaylist = files.size > 1,
+                showPip = activity != null,
+                onBack = onBack,
+                onPlayPause = { if (player.isPlaying) player.pause() else player.play() },
+                onSeekBy = { player.seekBy(it) },
+                onScrub = { dragPosition = it },
+                onScrubFinished = {
+                    dragPosition?.let {
+                        player.seekTo(it)
+                        position = it
+                    }
+                    dragPosition = null
+                },
+                onPrevious = {
+                    cancelNextCountdown()
+                    player.seekToPreviousMediaItem()
+                    player.play()
+                },
+                onNext = ::playNextNow,
+                onPlaylist = { showPlaylist = true },
+                onTracks = { showTracks = true },
+                onSettings = { showSettings = true },
+                onResize = {
+                    resizeMode = nextResizeMode(resizeMode)
+                    playerPrefs.edit().putInt("resize", resizeMode).apply()
+                },
+                onPip = enterPip,
+            )
+
+            if (isBuffering && error == null) {
+                BufferingStatus(
+                    stream = streamStatus,
+                    // Below the centre controls' middle button when explaining.
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = when {
-                                isDirect -> directTitle ?: "Debrid stream"
-                                stream -> recordTitle
-                                else -> files.getOrNull(currentIndex)?.name ?: recordTitle
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = when {
-                                isDirect -> "Debrid direct stream"
-                                stream -> "Streaming · $recordTitle"
-                                else -> "${currentIndex + 1} of ${files.size} · $recordTitle"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.65f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (!stream && !isDirect && files.size > 1) {
-                        IconButton(onClick = { showPlaylist = true }) {
-                            Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = "Playlist", tint = Color.White)
-                        }
-                    }
-                    IconButton(onClick = { showTracks = true }) {
-                        Icon(Icons.Rounded.Subtitles, contentDescription = "Subtitles and tracks", tint = Color.White)
-                    }
-                    IconButton(onClick = { audioOnly = !audioOnly }) {
-                        Icon(
-                            Icons.Rounded.Headphones,
-                            contentDescription = if (audioOnly) "Show video" else "Audio only",
-                            tint = if (audioOnly) MaterialTheme.colorScheme.primary else Color.White,
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { sleepMenu = true }) {
-                            Icon(Icons.Rounded.Timer, contentDescription = "Sleep timer", tint = Color.White)
-                        }
-                        DropdownMenu(
-                            expanded = sleepMenu,
-                            onDismissRequest = { sleepMenu = false },
-                        ) {
-                            listOf(15, 30, 45, 60).forEach { minutes ->
-                                DropdownMenuItem(
-                                    text = { Text("$minutes minutes") },
-                                    onClick = {
-                                        sleepUntil = System.currentTimeMillis() + minutes * 60_000L
-                                        sleepMenu = false
-                                    },
-                                )
-                            }
-                            if (sleepUntil != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Turn off timer") },
-                                    onClick = {
-                                        sleepUntil = null
-                                        sleepMenu = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    Box {
-                        IconButton(onClick = { speedMenu = true }) {
-                            Icon(Icons.Rounded.Speed, contentDescription = "Playback speed", tint = Color.White)
-                        }
-                        DropdownMenu(
-                            expanded = speedMenu,
-                            onDismissRequest = { speedMenu = false },
-                        ) {
-                            listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(if (option == 1f) "Normal" else "${option}x") },
-                                    onClick = {
-                                        player.setPlaybackSpeed(option)
-                                        speed = option
-                                        playerPrefs.edit().putFloat("speed", option).apply()
-                                        speedMenu = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    IconButton(
-                        onClick = {
-                            val next = nextResizeMode(resizeMode)
-                            resizeMode = next
-                            playerPrefs.edit().putInt("resize", next).apply()
-                        },
-                    ) {
-                        Icon(
-                            Icons.Rounded.AspectRatio,
-                            contentDescription = "Resize: ${resizeLabel(resizeMode)}",
-                            tint = Color.White,
-                        )
-                    }
-                    if (activity != null) {
-                        IconButton(onClick = enterPip) {
-                            Icon(
-                                Icons.Rounded.PictureInPictureAlt,
-                                contentDescription = "Picture in picture",
-                                tint = Color.White,
-                            )
-                        }
-                    }
-                }
+                        .align(Alignment.Center)
+                        .padding(top = if (streamStatus != null) 72.dp else 0.dp),
+                    onResume = { container.repository.resume(id) },
+                )
+            }
 
-                Row(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = { player.seekBy(-10_000L) }) {
-                        Icon(Icons.Rounded.Replay10, contentDescription = "Back 10 seconds", tint = Color.White, modifier = Modifier.size(36.dp))
-                    }
-                    FilledIconButton(
-                        onClick = { if (player.isPlaying) player.pause() else player.play() },
-                        modifier = Modifier.size(64.dp),
-                    ) {
-                        Icon(
-                            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            modifier = Modifier.size(42.dp),
-                        )
-                    }
-                    IconButton(onClick = { player.seekBy(10_000L) }) {
-                        Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10 seconds", tint = Color.White, modifier = Modifier.size(36.dp))
-                    }
-                    if (player.hasNextMediaItem()) {
-                        IconButton(onClick = ::playNextNow) {
-                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next item", tint = Color.White, modifier = Modifier.size(32.dp))
-                        }
-                    }
-                }
-
-                Column(
+            nextCountdown?.let { remaining ->
+                Surface(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
+                        .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(end = 24.dp, bottom = 104.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.Black.copy(alpha = 0.86f),
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = formatTime(if (dragPosition != null) dragPosition!! else position),
-                            style = MaterialTheme.typography.labelMedium,
+                            "Next in ${remaining}s",
                             color = Color.White,
+                            style = MaterialTheme.typography.titleSmall,
                         )
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = if (duration > 0L) formatTime(duration) else "--:--",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.7f),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .background(Color.White.copy(alpha = 0.22f)),
-                    ) {
-                        val fraction = if (duration > 0L) {
-                            (buffered.toFloat() / duration).coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth(fraction)
-                                .background(MaterialTheme.colorScheme.primary),
-                        )
-                    }
-                    Slider(
-                        value = (dragPosition ?: position).coerceIn(0L, duration.coerceAtLeast(0L)).toFloat(),
-                        onValueChange = { dragPosition = it.toLong() },
-                        onValueChangeFinished = {
-                            dragPosition?.let { player.seekTo(it) }
-                            dragPosition = null
-                        },
-                        valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Speed ${if (speed == 1f) "1x" else "${speed}x"}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.55f),
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = resizeLabel(resizeMode),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.55f),
-                        )
+                        TextButton(onClick = { cancelNextCountdown() }) { Text("Cancel") }
+                        TextButton(onClick = { playNextNow() }) { Text("Play next") }
                     }
                 }
             }
-        }
 
-        nextCountdown?.let { remaining ->
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 92.dp),
-                shape = RoundedCornerShape(14.dp),
-                color = Color.Black.copy(alpha = 0.86f),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        "Next in ${remaining}s",
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    TextButton(onClick = { cancelNextCountdown() }) { Text("Cancel") }
-                    TextButton(onClick = { playNextNow() }) { Text("Play next") }
-                }
-            }
-        }
-
-        if (gestureMode != null) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(24.dp),
-                shape = RoundedCornerShape(14.dp),
-                color = Color.Black.copy(alpha = 0.78f),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        imageVector = when (gestureMode) {
-                            GestureMode.SEEK -> Icons.Rounded.Forward10
-                            GestureMode.BRIGHTNESS -> Icons.Rounded.Brightness6
-                            GestureMode.VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp
-                            null -> Icons.Rounded.Forward10
-                        },
-                        contentDescription = null,
-                        tint = Color.White,
-                    )
-                    Text(gestureText, color = Color.White, style = MaterialTheme.typography.titleMedium)
-                }
-            }
-        }
-
-        error?.let { message ->
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    Icons.Rounded.ErrorOutline,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(42.dp),
+            gestureMode?.let {
+                GestureFeedback(
+                    mode = it,
+                    text = gestureText,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 80.dp),
                 )
-                Text("Playback failed", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    message,
-                    color = Color.White.copy(alpha = 0.72f),
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = {
+            }
+
+            error?.let { message ->
+                PlaybackError(
+                    message = message,
+                    modifier = Modifier.align(Alignment.Center),
+                    onRetry = {
                         error = null
                         player.prepare()
-                    }) { Text("Retry") }
-                    TextButton(onClick = onBack) { Text("Back") }
-                }
+                    },
+                    onBack = onBack,
+                )
             }
         }
+    }
+
+    if (showSettings) {
+        PlaybackSettingsSheet(
+            speed = speed,
+            onSpeed = {
+                speed = it
+                player.setPlaybackSpeed(it)
+                playerPrefs.edit().putFloat("speed", it).apply()
+            },
+            resizeMode = resizeMode,
+            onResizeMode = {
+                resizeMode = it
+                playerPrefs.edit().putInt("resize", it).apply()
+            },
+            sleepMinutes = sleepMinutes,
+            onSleep = {
+                sleepMinutes = it
+                sleepUntil = it?.let { minutes -> System.currentTimeMillis() + minutes * 60_000L }
+            },
+            audioOnly = audioOnly,
+            onAudioOnly = { audioOnly = it },
+            onDismiss = { showSettings = false },
+        )
     }
 
     if (showPlaylist) {
@@ -1659,11 +1389,6 @@ private fun selectTrack(player: Player, choice: TrackChoice) {
         .build()
 }
 
-private fun Player.seekBy(deltaMs: Long) {
-    val max = duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: Long.MAX_VALUE
-    seekTo((currentPosition + deltaMs).coerceIn(0L, max))
-}
-
 private fun buildMediaItem(uri: Uri, localFile: File?, title: String): MediaItem {
     val builder = MediaItem.Builder()
         .setUri(uri)
@@ -1710,42 +1435,6 @@ private fun subtitleMime(extension: String): String = when (extension) {
 }
 
 private val SUBTITLE_EXTENSIONS = setOf("srt", "vtt", "ass", "ssa")
-
-private enum class GestureMode { SEEK, BRIGHTNESS, VOLUME }
-
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-private fun nextResizeMode(mode: Int): Int = when (mode) {
-    AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-    AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-    AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
-    else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-}
-
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-private fun resizeLabel(mode: Int): String = when (mode) {
-    AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Fill"
-    AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Zoom"
-    AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH -> "Fixed width"
-    else -> "Fit"
-}
-
-private fun formatTime(ms: Long): String {
-    if (ms <= 0L) return "0:00"
-    val totalSeconds = ms / 1000
-    val hours = totalSeconds / 3600
-    val minutes = (totalSeconds % 3600) / 60
-    val seconds = totalSeconds % 60
-    return if (hours > 0) {
-        "%d:%02d:%02d".format(hours, minutes, seconds)
-    } else {
-        "%d:%02d".format(minutes, seconds)
-    }
-}
-
-private fun signedSeconds(deltaMs: Long): String {
-    val seconds = (abs(deltaMs) / 1000).coerceAtLeast(1)
-    return if (deltaMs < 0) "-${seconds}s" else "+${seconds}s"
-}
 
 private fun formatSize(file: File): String {
     val bytes = runCatching { file.length() }.getOrDefault(0L)
