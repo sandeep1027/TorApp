@@ -39,7 +39,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Check
@@ -823,7 +825,7 @@ fun PlayerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -851,7 +853,7 @@ fun PlayerScreen(
                     }
                     if (!stream && !isDirect && files.size > 1) {
                         IconButton(onClick = { showPlaylist = true }) {
-                            Icon(Icons.Rounded.PlaylistPlay, contentDescription = "Playlist", tint = Color.White)
+                            Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = "Playlist", tint = Color.White)
                         }
                     }
                     IconButton(onClick = { showTracks = true }) {
@@ -1078,7 +1080,7 @@ fun PlayerScreen(
                         imageVector = when (gestureMode) {
                             GestureMode.SEEK -> Icons.Rounded.Forward10
                             GestureMode.BRIGHTNESS -> Icons.Rounded.Brightness6
-                            GestureMode.VOLUME -> Icons.Rounded.VolumeUp
+                            GestureMode.VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp
                             null -> Icons.Rounded.Forward10
                         },
                         contentDescription = null,

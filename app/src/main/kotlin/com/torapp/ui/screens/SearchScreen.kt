@@ -35,12 +35,12 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.FilterAlt
-import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
-import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.AlertDialog
@@ -245,7 +245,7 @@ fun SearchScreen(
                     AssistChip(
                         onClick = viewModel::cycleSort,
                         label = { Text("Sort: ${sortLabel(state.sort)}") },
-                        leadingIcon = { Icon(Icons.Rounded.Sort, null, Modifier.size(18.dp)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, null, Modifier.size(18.dp)) },
                     )
                     FilterChip(
                         selected = state.hideDead,
@@ -534,7 +534,7 @@ private fun ResultCard(
                         tint = if (result.seeders > 0) Good else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     result.numFiles?.let {
-                        StatPill(Icons.Rounded.InsertDriveFile, it.toString())
+                        StatPill(Icons.AutoMirrored.Rounded.InsertDriveFile, it.toString())
                     }
                 }
             }
@@ -589,7 +589,7 @@ private fun ResultDetail(
                 "${formatCount(result.seeders)} seeders · ${formatCount(result.leechers)} leechers",
                 tint = if (result.seeders > 0) Good else MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            result.numFiles?.let { StatPill(Icons.Rounded.InsertDriveFile, "$it files") }
+            result.numFiles?.let { StatPill(Icons.AutoMirrored.Rounded.InsertDriveFile, "$it files") }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text(

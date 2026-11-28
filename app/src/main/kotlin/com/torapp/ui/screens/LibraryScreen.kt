@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -65,7 +67,7 @@ import com.torapp.core.format.cleanText
 import com.torapp.core.format.formatBytes
 import com.torapp.core.format.formatRelative
 import com.torapp.core.model.SourceId
-import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 
 @Composable
 fun LibraryScreen(
@@ -76,12 +78,19 @@ fun LibraryScreen(
     onNotice: (String) -> Unit,
     onExportFolder: (String) -> Unit,
     onExportDownloads: (String) -> Unit,
+    focusId: String? = null,
 ) {
     val history by viewModel.history.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var pendingDelete by remember { mutableStateOf<HistoryRecord?>(null) }
     var deleteFiles by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
     val nowSeconds = remember(history) { System.currentTimeMillis() / 1000 }
+
+    LaunchedEffect(focusId, history) {
+        val target = focusId?.let { id -> history.indexOfFirst { it.id == id } } ?: -1
+        if (target >= 0) listState.animateScrollToItem(target)
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         PageHeader(
@@ -97,6 +106,7 @@ fun LibraryScreen(
             )
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -105,6 +115,7 @@ fun LibraryScreen(
                     LibraryCard(
                         record = record,
                         nowSeconds = nowSeconds,
+                        highlight = record.id == focusId,
                         onPlay = {
                             if (resolveMediaFiles(record).isEmpty()) {
                                 onNotice("No playable media in this torrent")
@@ -176,6 +187,7 @@ fun LibraryScreen(
 private fun LibraryCard(
     record: HistoryRecord,
     nowSeconds: Long,
+    highlight: Boolean,
     onPlay: () -> Unit,
     onCopy: () -> Unit,
     onStream: () -> Unit,
@@ -189,7 +201,13 @@ private fun LibraryCard(
     var menu by remember { mutableStateOf(false) }
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(
+            containerColor = if (highlight) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+        ),
         shape = MaterialTheme.shapes.large,
     ) {
         Row(
@@ -225,7 +243,7 @@ private fun LibraryCard(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    StatPill(Icons.Rounded.InsertDriveFile, "${media.size} playable")
+                    StatPill(Icons.AutoMirrored.Rounded.InsertDriveFile, "${media.size} playable")
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(

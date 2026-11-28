@@ -40,7 +40,9 @@ object NotificationHelper {
             id.hashCode(),
             "Download complete",
             name,
-            route = "player/$id",
+            route = "library/item/$id",
+            actionLabel = "Play",
+            actionRoute = "player/$id",
         )
     }
 
@@ -62,18 +64,26 @@ object NotificationHelper {
         title: String,
         text: String,
         route: String?,
+        actionLabel: String? = null,
+        actionRoute: String? = null,
     ) {
         if (!canPost(context)) return
         ensureChannels(context)
-        val notification = NotificationCompat.Builder(context, EVENTS_CHANNEL)
+        val builder = NotificationCompat.Builder(context, EVENTS_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_download)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openIntent(context, route, id))
             .setAutoCancel(true)
-            .build()
+        if (actionLabel != null && actionRoute != null) {
+            builder.addAction(
+                android.R.drawable.ic_media_play,
+                actionLabel,
+                openIntent(context, actionRoute, id + 1),
+            )
+        }
         runCatching {
-            NotificationManagerCompat.from(context).notify(id, notification)
+            NotificationManagerCompat.from(context).notify(id, builder.build())
         }
     }
 

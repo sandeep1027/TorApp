@@ -349,6 +349,37 @@ fun TorAppRoot(
                         },
                     )
                 }
+                composable(
+                    route = "library/item/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                ) { entry ->
+                    LibraryScreen(
+                        viewModel = downloadsVm,
+                        focusId = entry.arguments?.getString("id"),
+                        onPlay = playItem,
+                        onStream = streamItem,
+                        onDetails = { navController.navigate("torrent/$it") },
+                        onNotice = { message ->
+                            scope.launch { snackbarHostState.showSnackbar(message) }
+                        },
+                        onExportFolder = { id ->
+                            scope.launch {
+                                val ok = container.repository.exportToFolder(id)
+                                snackbarHostState.showSnackbar(
+                                    if (ok) "Exported to folder" else "Choose an export folder in Settings",
+                                )
+                            }
+                        },
+                        onExportDownloads = { id ->
+                            scope.launch {
+                                val ok = container.repository.exportToDownloads(id)
+                                snackbarHostState.showSnackbar(
+                                    if (ok) "Saved to Downloads/TorApp" else "Export failed",
+                                )
+                            }
+                        },
+                    )
+                }
                 composable("settings") {
                     SettingsScreen(
                         viewModel = settingsVm,

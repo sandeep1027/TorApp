@@ -21,6 +21,9 @@ class SubtitleRepository(
     private val fetcher: HttpFetcher,
     private val settings: SettingsStore,
 ) {
+    private val searchCache = mutableMapOf<String, Pair<Long, List<SubtitleResult>>>()
+    private val searchTtlMs = 10 * 60 * 1000L
+
     private fun key(): String = settings.current.subtitleApiKey.trim()
 
     private fun headers(): Map<String, String> = mapOf(
@@ -32,6 +35,12 @@ class SubtitleRepository(
     suspend fun search(query: String, language: String = "en"): List<SubtitleResult> {
         val apiKey = key()
         if (apiKey.isBlank()) throw IllegalStateException("OpenSubtitles API key is not set")
+        val cacheKey = "$query|$language"
+        val now = System.currentTimeMillis()
+        val cached = synchronized(searchCache) {
+            searchCache[cacheKey]?.takeIf { now - it.first < searchTtlMs }?.second
+        }
+        if (cached != null) return cached
         val url = "https://api.opensubtitles.com/api/v1/subtitles" +
             "?query=${percentEncode(query)}" +
             "&languages=${percentEncode(language)}" +
@@ -41,7 +50,7 @@ class SubtitleRepository(
             throw IllegalStateException("OpenSubtitles HTTP ${response.status}")
         }
         val data = JSONObject(response.body).optJSONArray("data") ?: return emptyList()
-        return buildList {
+        val results = buildList {
             for (index in 0 until data.length()) {
                 val item = data.optJSONObject(index) ?: continue
                 val attributes = item.optJSONObject("attributes") ?: continue
@@ -65,6 +74,10 @@ class SubtitleRepository(
                 )
             }
         }
+        synchronized(searchCache) {
+            searchCache[cacheKey] = System.currentTimeMillis() to results
+        }
+        return results
     }
 
     suspend fun download(result: SubtitleResult): File? {
@@ -85,7 +98,8 @@ class SubtitleRepository(
             .substringAfterLast('/')
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
         val dir = File(context.cacheDir, "subtitles").apply { mkdirs() }
-        val file = File(dir, name.ifBlank { "${result.fileId}.srt" })
+        val file = File(dir, "${result.fileId}-${name.ifBlank { "${result.fileId}.srt" }}")
+        if (file.exists() && file.length() > 0) return file
         file.writeText(fileResponse.body)
         return file
     }

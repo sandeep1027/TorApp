@@ -85,6 +85,7 @@ class DownloadService : Service() {
             .setContentIntent(NotificationHelper.openIntent(this, "downloads", 0))
             .setGroup(GROUP)
             .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
             .addAction(
                 android.R.drawable.ic_media_pause,
                 "Pause all",
@@ -149,6 +150,7 @@ class DownloadService : Service() {
                 ),
             )
             .setGroup(GROUP)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
             .setOnlyAlertOnce(true)
             .setOngoing(false)
             .setShowWhen(false)
