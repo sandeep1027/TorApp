@@ -27,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,13 +48,10 @@ fun FileSelectionScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val detail = state.detail
-    var selected by remember(detail?.id) { mutableStateOf<Set<Int>>(emptySet()) }
-
-    LaunchedEffect(detail?.id) {
-        if (detail != null && detail.files.isNotEmpty() && selected.isEmpty()) {
-            selected = detail.files.map { it.index }.toSet()
-        }
-    }
+    // null until the user touches the selection, so files that arrive after the
+    // screen opens are still checked by default.
+    var picked by remember(detail?.id) { mutableStateOf<Set<Int>?>(null) }
+    val selected = picked ?: detail?.files?.map { it.index }?.toSet().orEmpty()
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -120,9 +116,9 @@ fun FileSelectionScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedButton(
-                    onClick = { selected = detail.files.map { it.index }.toSet() },
+                    onClick = { picked = detail.files.map { it.index }.toSet() },
                 ) { Text("All") }
-                OutlinedButton(onClick = { selected = emptySet() }) { Text("None") }
+                OutlinedButton(onClick = { picked = emptySet() }) { Text("None") }
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = "${formatBytes(selectedSize)} selected",
@@ -137,7 +133,7 @@ fun FileSelectionScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                selected = if (checked) {
+                                picked = if (checked) {
                                     selected - file.index
                                 } else {
                                     selected + file.index

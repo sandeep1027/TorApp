@@ -103,6 +103,7 @@ class SearchViewModel(
         val per = sources.associate { it.id to SourceStatus(loading = true) }.toMutableMap()
         val collected = ArrayList<TorrentResult>()
         var done = 0
+        var published = 0
 
         _state.value = _state.value.copy(
             query = query,
@@ -150,16 +151,23 @@ class SearchViewModel(
                         )
                     } finally {
                         if (gen == generation) {
-                            done++
+                            val mine = ++done
+                            // Copy on the main thread, where the list is mutated.
+                            val snapshot = collected.toList()
                             val ordered = withContext(Dispatchers.Default) {
-                                defaultOrder(dedupeResults(collected.toList()))
+                                defaultOrder(dedupeResults(snapshot))
                             }
-                            _state.value = _state.value.copy(
-                                results = ordered,
-                                perSource = per.toMap(),
-                                done = done,
-                                loading = done < sources.size,
-                            )
+                            // Merges can finish out of order; never let an
+                            // older one replace a newer one.
+                            if (gen == generation && mine > published) {
+                                published = mine
+                                _state.value = _state.value.copy(
+                                    results = ordered,
+                                    perSource = per.toMap(),
+                                    done = mine,
+                                    loading = mine < sources.size,
+                                )
+                            }
                         }
                     }
                 }
@@ -304,6 +312,8 @@ data class TorrentDetailsUiState(
     val detail: TorrentDetail? = null,
     val loading: Boolean = true,
     val missing: Boolean = false,
+    /** Queue status, if still queued. The engine state does not report pauses. */
+    val status: DownloadStatus? = null,
 )
 
 class TorrentDetailsViewModel(
@@ -332,6 +342,7 @@ class TorrentDetailsViewModel(
                 detail = detail ?: it.detail,
                 loading = false,
                 missing = detail == null && it.detail == null,
+                status = repository.downloads.value.firstOrNull { record -> record.id == id }?.status,
             )
         }
     }
@@ -340,7 +351,7 @@ class TorrentDetailsViewModel(
         viewModelScope.launch {
             val record = repository.downloads.value.firstOrNull { it.id == id }
             when (record?.status) {
-                DownloadStatus.DOWNLOADING -> {
+                DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> {
                     repository.pause(id)
                     _notices.emit("Download paused")
                 }

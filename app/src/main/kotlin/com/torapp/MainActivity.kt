@@ -28,7 +28,11 @@ class MainActivity : ComponentActivity() {
                 onDeepLinkConsumed = { deepLink.value = null },
             )
         }
-        handleIntent(intent)
+        // A recreated activity, or one reopened from Recents, still carries the
+        // intent that first launched it. Handling it again would re-add the
+        // magnet or repeat the deep link.
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromHistory) handleIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {

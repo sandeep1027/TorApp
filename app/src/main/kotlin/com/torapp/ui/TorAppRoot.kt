@@ -113,10 +113,30 @@ fun TorAppRoot(
 
     TorAppTheme(darkTheme = darkTheme) {
         val navController = rememberNavController()
+        // Every jump to a top-level tab goes through here. A plain navigate()
+        // to a tab leaves a stack that the bottom bar's save/restore can bring
+        // back when Search is tapped, so Search is only ever popped back to.
+        val openTab: (String, Boolean) -> Unit = { tabRoute, restore ->
+            if (tabRoute == TABS.first().route) {
+                navController.popBackStack(tabRoute, inclusive = false, saveState = true)
+            } else {
+                navController.navigate(tabRoute) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = restore
+                }
+            }
+        }
         LaunchedEffect(deepLinkRoute) {
             val route = deepLinkRoute?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
             runCatching {
-                navController.navigate(route) { launchSingleTop = true }
+                if (TABS.any { it.route == route }) {
+                    openTab(route, false)
+                } else {
+                    navController.navigate(route) { launchSingleTop = true }
+                }
             }
             onDeepLinkConsumed()
         }
@@ -233,15 +253,7 @@ fun TorAppRoot(
                         TABS.forEach { tab ->
                             NavigationBarItem(
                                 selected = route == tab.route,
-                                onClick = {
-                                    navController.navigate(tab.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
+                                onClick = { openTab(tab.route, true) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -280,7 +292,7 @@ fun TorAppRoot(
                         onNotice = { message ->
                             scope.launch { snackbarHostState.showSnackbar(message) }
                         },
-                        onOpenDownloads = { navController.navigate("downloads") },
+                        onOpenDownloads = { openTab("downloads", false) },
                         onDebridStream = { resolution ->
                             playDebridUrl(resolution.directUrl, resolution.file.name)
                         },
@@ -292,9 +304,9 @@ fun TorAppRoot(
                                     resolution = resolution,
                                 )
                             }
-                            navController.navigate("downloads")
+                            openTab("downloads", false)
                         },
-                        onOpenSettings = { navController.navigate("settings") },
+                        onOpenSettings = { openTab("settings", false) },
                         onImportTorrent = { uri ->
                             scope.launch {
                                 val ok = container.repository.importTorrent(uri)
@@ -305,7 +317,7 @@ fun TorAppRoot(
                         },
                         onChooseFiles = { result ->
                             if (searchVm.addForSelection(result)) {
-                                navController.navigate("downloads")
+                                openTab("downloads", false)
                             } else {
                                 scope.launch {
                                     snackbarHostState.showSnackbar("Could not queue this torrent")
@@ -458,7 +470,9 @@ fun TorAppRoot(
                             scope.launch {
                                 val ok = container.repository.startSelected(id, selected)
                                 if (ok) {
-                                    navController.navigate("downloads")
+                                    // Opened from Downloads: going back also
+                                    // drops the finished selection screen.
+                                    navController.popBackStack()
                                 } else {
                                     snackbarHostState.showSnackbar(
                                         "Select at least one file after metadata arrives",

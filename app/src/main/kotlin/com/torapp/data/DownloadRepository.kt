@@ -191,9 +191,14 @@ class DownloadRepository(
     }
 
     fun pauseAll() {
-        _downloads.value
-            .filter { it.status == DownloadStatus.DOWNLOADING }
-            .forEach { pause(it.id) }
+        // Queued items go first: pausing an active one frees a slot and would
+        // otherwise start the next in line. Future-scheduled items are left.
+        val now = System.currentTimeMillis()
+        val queued = _downloads.value.filter {
+            it.status == DownloadStatus.QUEUED && (it.scheduledAt ?: 0L) <= now
+        }
+        val active = _downloads.value.filter { it.status == DownloadStatus.DOWNLOADING }
+        (queued + active).forEach { pause(it.id) }
     }
 
     fun resumeAll() {
@@ -644,10 +649,11 @@ class DownloadRepository(
 
     fun removeHistory(id: String, deleteFiles: Boolean) {
         val record = _history.value.firstOrNull { it.id == id } ?: return
-        engine.remove(id)
+        val released = releaseFinished(id)
         _history.update { list -> list.filterNot { it.id == id } }
         scope.launch { stateStore.saveHistory(_history.value) }
-        if (deleteFiles) {
+        // A re-download of the same item is still using these files.
+        if (deleteFiles && released) {
             if (record.provider != null) {
                 record.filePaths.forEach { path ->
                     runCatching { File(record.dir, path).delete() }
@@ -660,14 +666,29 @@ class DownloadRepository(
 
     fun clearHistory(deleteFiles: Boolean) {
         val records = _history.value
-        records.forEach { engine.remove(it.id) }
+        val released = records.filter { releaseFinished(it.id) }
         _history.value = emptyList()
         scope.launch { stateStore.saveHistory(emptyList()) }
         if (deleteFiles) {
             scope.launch(Dispatchers.IO) {
-                records.forEach { deleteData(it.dir, it.name) }
+                released.forEach { deleteData(it.dir, it.name) }
             }
         }
+    }
+
+    /**
+     * Stop seeding a library item and drop its Seeding row. Returns false when
+     * the same id is downloading again, which must be left alone.
+     */
+    private fun releaseFinished(id: String): Boolean {
+        if (_downloads.value.any { it.id == id && it.status != DownloadStatus.SEEDING }) {
+            return false
+        }
+        seedJobs.remove(id)?.cancel()
+        engine.remove(id)
+        _downloads.update { list -> list.filterNot { it.id == id } }
+        schedulePersist()
+        return true
     }
 
     suspend fun storageUsage(): StorageUsage = withContext(Dispatchers.IO) {
@@ -692,8 +713,7 @@ class DownloadRepository(
         val old = _history.value.filter { it.completedAt < cutoff }
         if (old.isEmpty()) return@withContext 0
         old.forEach { record ->
-            engine.remove(record.id)
-            deleteData(record.dir, record.name)
+            if (releaseFinished(record.id)) deleteData(record.dir, record.name)
         }
         _history.update { current -> current.filterNot { it in old } }
         stateStore.saveHistory(_history.value)

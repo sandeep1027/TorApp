@@ -132,8 +132,15 @@ fun SettingsScreen(
     var uploadLimit by remember(settings.uploadLimitKbps) {
         mutableStateOf(settings.uploadLimitKbps.takeIf { it > 0 }?.toString().orEmpty())
     }
-    var seedRatio by remember(settings.seedRatioLimit) {
+    var seedRatio by remember {
         mutableStateOf(settings.seedRatioLimit.takeIf { it > 0f }?.toString().orEmpty())
+    }
+    // Rewrite the field only when the saved value differs from what is typed
+    // (backup import, clamping). Otherwise "1" becomes "1.0" mid-typing.
+    LaunchedEffect(settings.seedRatioLimit) {
+        if ((seedRatio.toFloatOrNull() ?: 0f) != settings.seedRatioLimit) {
+            seedRatio = settings.seedRatioLimit.takeIf { it > 0f }?.toString().orEmpty()
+        }
     }
     var seedTime by remember(settings.seedTimeLimitMinutes) {
         mutableStateOf(settings.seedTimeLimitMinutes.takeIf { it > 0 }?.toString().orEmpty())

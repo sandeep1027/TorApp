@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.torapp.data.DownloadStatus
 import com.torapp.engine.FilePriority
 import com.torapp.engine.TorrentDetail
 import com.torapp.engine.TorrentFileEntry
@@ -123,6 +124,7 @@ fun TorrentDetailsScreen(
     Column(Modifier.fillMaxSize()) {
         DetailsHeader(
             detail = detail,
+            status = state.status,
             onBack = onBack,
             onPauseResume = viewModel::pauseResume,
             onReannounce = viewModel::reannounce,
@@ -155,7 +157,11 @@ fun TorrentDetailsScreen(
                 }
                 Box(Modifier.weight(1f)) {
                     when (tab) {
-                        0 -> StatusTab(detail, onCopyHash = { copy("info hash", detail.infoHash) })
+                        0 -> StatusTab(
+                            detail = detail,
+                            status = state.status,
+                            onCopyHash = { copy("info hash", detail.infoHash) },
+                        )
                         1 -> FilesTab(detail, onApply = viewModel::applyFilePriorities)
                         2 -> TrackersTab(
                             detail = detail,
@@ -266,6 +272,7 @@ fun TorrentDetailsScreen(
 @Composable
 private fun DetailsHeader(
     detail: TorrentDetail?,
+    status: DownloadStatus?,
     onBack: () -> Unit,
     onPauseResume: () -> Unit,
     onReannounce: () -> Unit,
@@ -293,17 +300,22 @@ private fun DetailsHeader(
             )
             if (detail != null) {
                 Text(
-                    text = "${statusLabel(detail.state)} · ${formatBytes(detail.totalBytes)}",
+                    text = "${statusLabel(shownState(detail, status))} · " +
+                        formatBytes(detail.totalBytes),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-        if (detail?.canModify == true) {
+        val paused = status == DownloadStatus.PAUSED
+        val canToggle = paused ||
+            status == DownloadStatus.DOWNLOADING ||
+            status == DownloadStatus.QUEUED
+        if (detail?.canModify == true && canToggle) {
             IconButton(onClick = onPauseResume) {
                 Icon(
-                    if (detail.state.contains("PAUSED")) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                    contentDescription = if (detail.state.contains("PAUSED")) "Resume" else "Pause",
+                    if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                    contentDescription = if (paused) "Resume" else "Pause",
                 )
             }
         }
@@ -393,7 +405,7 @@ private fun ProgressCard(detail: TorrentDetail) {
 }
 
 @Composable
-private fun StatusTab(detail: TorrentDetail, onCopyHash: () -> Unit) {
+private fun StatusTab(detail: TorrentDetail, status: DownloadStatus?, onCopyHash: () -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -401,7 +413,7 @@ private fun StatusTab(detail: TorrentDetail, onCopyHash: () -> Unit) {
     ) {
         item {
             SectionCard("Transfer") {
-                DetailRow("State", statusLabel(detail.state))
+                DetailRow("State", statusLabel(shownState(detail, status)))
                 DetailRow("Downloaded", "${formatBytes(detail.downloadedBytes)} / ${formatBytes(detail.totalBytes)}")
                 DetailRow("Uploaded", formatBytes(detail.uploadedBytes))
                 DetailRow("Download speed", formatBytesPerSec(detail.downloadSpeed))
@@ -760,6 +772,14 @@ private fun DetailRow(
         )
     }
 }
+
+/** A user pause or queue wait overrides whatever the engine last reported. */
+private fun shownState(detail: TorrentDetail, status: DownloadStatus?): String =
+    if (status == DownloadStatus.PAUSED || status == DownloadStatus.QUEUED) {
+        status.name
+    } else {
+        detail.state
+    }
 
 private fun statusLabel(state: String): String {
     val normalized = state.replace('_', ' ').lowercase()

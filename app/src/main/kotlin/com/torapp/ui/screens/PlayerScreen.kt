@@ -493,6 +493,14 @@ fun PlayerScreen(
                 if (playbackState == Player.STATE_ENDED) startNextCountdown()
             }
 
+            // pauseAtEndOfMediaItems stops between files without ever reaching
+            // STATE_ENDED, so this is what starts the countdown mid-playlist.
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                    startNextCountdown()
+                }
+            }
+
             override fun onPlayerError(playerError: PlaybackException) {
                 error = playerError.message ?: "Playback failed"
             }
@@ -535,15 +543,34 @@ fun PlayerScreen(
     }
 
     DisposableEffect(player, historyRecord?.id, appSettings.autoDeleteWatched) {
+        // Removing an item deletes every file in it, so wait until each media
+        // file has played to the end, possibly across several sessions.
+        fun onFileFinished() {
+            val record = historyRecord ?: return
+            if (!appSettings.autoDeleteWatched || autoDeleted) return
+            val finished = if (stream) streamFile else files.getOrNull(player.currentMediaItemIndex)
+            if (finished == null) return
+            // completedAt keeps a later re-download from inheriting old marks.
+            val key = "watched:${record.id}:${record.completedAt}"
+            val watched = resumePrefs.getStringSet(key, emptySet()).orEmpty() +
+                finished.absolutePath
+            val all = resolveMediaFiles(record)
+            if (all.isNotEmpty() && all.all { it.absolutePath in watched }) {
+                autoDeleted = true
+                resumePrefs.edit().remove(key).apply()
+                container.repository.removeHistory(record.id, true)
+            } else {
+                resumePrefs.edit().putStringSet(key, watched).apply()
+            }
+        }
         val deleteListener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED &&
-                    appSettings.autoDeleteWatched &&
-                    !autoDeleted &&
-                    historyRecord != null
-                ) {
-                    autoDeleted = true
-                    container.repository.removeHistory(historyRecord.id, true)
+                if (playbackState == Player.STATE_ENDED) onFileFinished()
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                    onFileFinished()
                 }
             }
         }
