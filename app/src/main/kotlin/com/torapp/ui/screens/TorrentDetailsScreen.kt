@@ -1,5 +1,7 @@
 package com.torapp.ui.screens
 
+import com.torapp.R
+import com.torapp.i18n.str
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -118,7 +120,7 @@ fun TorrentDetailsScreen(
 
     fun copy(label: String, value: String) {
         copyText(context, label, value)
-        onNotice("Copied $label")
+        onNotice(str(R.string.copied, label))
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -135,7 +137,7 @@ fun TorrentDetailsScreen(
                 limitUp = up.takeIf { it > 0 }?.toString().orEmpty()
                 showLimits = true
             },
-            onCopyHash = { detail?.let { copy("info hash", it.infoHash) } },
+            onCopyHash = { detail?.let { copy(str(R.string.info_hash_2), it.infoHash) } },
             onCopyMagnet = { detail?.let { copy("magnet", magnetOf(it)) } },
         )
 
@@ -147,7 +149,7 @@ fun TorrentDetailsScreen(
                     containerColor = MaterialTheme.colorScheme.surface,
                     contentColor = MaterialTheme.colorScheme.primary,
                 ) {
-                    listOf("Status", "Files", "Trackers", "Peers").forEachIndexed { index, title ->
+                    listOf(str(R.string.status), str(R.string.files_3), str(R.string.trackers), str(R.string.peers_2)).forEachIndexed { index, title ->
                         Tab(
                             selected = tab == index,
                             onClick = { tab = index },
@@ -160,7 +162,7 @@ fun TorrentDetailsScreen(
                         0 -> StatusTab(
                             detail = detail,
                             status = state.status,
-                            onCopyHash = { copy("info hash", detail.infoHash) },
+                            onCopyHash = { copy(str(R.string.info_hash_2), detail.infoHash) },
                         )
                         1 -> FilesTab(detail, onApply = viewModel::applyFilePriorities)
                         2 -> TrackersTab(
@@ -180,8 +182,8 @@ fun TorrentDetailsScreen(
             }
             else -> EmptyState(
                 icon = Icons.Rounded.ErrorOutline,
-                title = "Torrent not found",
-                body = "This download is no longer in the queue or library.",
+                title = str(R.string.torrent_not_found),
+                body = str(R.string.this_download_is_no_longer_in),
             )
         }
     }
@@ -189,11 +191,11 @@ fun TorrentDetailsScreen(
     if (showTrackerEditor) {
         AlertDialog(
             onDismissRequest = { showTrackerEditor = false },
-            title = { Text("Edit trackers") },
+            title = { Text(str(R.string.edit_trackers)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "One announce URL per line. http(s), udp, ws and wss are accepted.",
+                        str(R.string.one_announce_url_per_line_http),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -206,7 +208,7 @@ fun TorrentDetailsScreen(
                         textStyle = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = FontFamily.Monospace,
                         ),
-                        label = { Text("Trackers") },
+                        label = { Text(str(R.string.trackers)) },
                     )
                 }
             },
@@ -216,10 +218,10 @@ fun TorrentDetailsScreen(
                         showTrackerEditor = false
                         viewModel.replaceTrackers(trackerDraft)
                     },
-                ) { Text("Apply") }
+                ) { Text(str(R.string.apply)) }
             },
             dismissButton = {
-                TextButton(onClick = { showTrackerEditor = false }) { Text("Cancel") }
+                TextButton(onClick = { showTrackerEditor = false }) { Text(str(R.string.cancel)) }
             },
         )
     }
@@ -227,25 +229,25 @@ fun TorrentDetailsScreen(
     if (showLimits) {
         AlertDialog(
             onDismissRequest = { showLimits = false },
-            title = { Text("Torrent speed limits") },
+            title = { Text(str(R.string.torrent_speed_limits)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "0 means the global limit or unlimited.",
+                        str(R.string.s_0_means_the_global_limit_or),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
                         value = limitDown,
                         onValueChange = { limitDown = it.filter(Char::isDigit).take(7) },
-                        label = { Text("Download KB/s") },
+                        label = { Text(str(R.string.download_kb_s)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = limitUp,
                         onValueChange = { limitUp = it.filter(Char::isDigit).take(7) },
-                        label = { Text("Upload KB/s") },
+                        label = { Text(str(R.string.upload_kb_s)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -260,10 +262,10 @@ fun TorrentDetailsScreen(
                             limitUp.toIntOrNull() ?: 0,
                         )
                     },
-                ) { Text("Apply") }
+                ) { Text(str(R.string.apply)) }
             },
             dismissButton = {
-                TextButton(onClick = { showLimits = false }) { Text("Cancel") }
+                TextButton(onClick = { showLimits = false }) { Text(str(R.string.cancel)) }
             },
         )
     }
@@ -289,11 +291,11 @@ private fun DetailsHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = str(R.string.back))
         }
         Column(Modifier.weight(1f)) {
             Text(
-                text = detail?.name ?: "Torrent details",
+                text = detail?.name ?: str(R.string.torrent_details),
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -315,37 +317,37 @@ private fun DetailsHeader(
             IconButton(onClick = onPauseResume) {
                 Icon(
                     if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                    contentDescription = if (paused) "Resume" else "Pause",
+                    contentDescription = if (paused) str(R.string.resume) else str(R.string.pause),
                 )
             }
         }
         Box {
             IconButton(onClick = { menu = true }) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "More")
+                Icon(Icons.Rounded.MoreVert, contentDescription = str(R.string.more))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
-                    text = { Text("Reannounce trackers") },
+                    text = { Text(str(R.string.reannounce_trackers)) },
                     leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
                     onClick = { menu = false; onReannounce() },
                 )
                 DropdownMenuItem(
-                    text = { Text("Force recheck") },
+                    text = { Text(str(R.string.force_recheck)) },
                     leadingIcon = { Icon(Icons.Rounded.CheckCircle, null) },
                     onClick = { menu = false; onRecheck() },
                 )
                 DropdownMenuItem(
-                    text = { Text("Speed limits") },
+                    text = { Text(str(R.string.speed_limits)) },
                     leadingIcon = { Icon(Icons.Rounded.Speed, null) },
                     onClick = { menu = false; onSpeedLimits() },
                 )
                 DropdownMenuItem(
-                    text = { Text("Copy info hash") },
+                    text = { Text(str(R.string.copy_info_hash)) },
                     leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
                     onClick = { menu = false; onCopyHash() },
                 )
                 DropdownMenuItem(
-                    text = { Text("Copy magnet") },
+                    text = { Text(str(R.string.copy_magnet)) },
                     leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
                     onClick = { menu = false; onCopyMagnet() },
                 )
@@ -381,8 +383,7 @@ private fun ProgressCard(detail: TorrentDetail) {
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
-                        "${formatBytesPerSec(detail.downloadSpeed)} down · " +
-                            "${formatBytesPerSec(detail.uploadSpeed)} up",
+                        str(R.string.down_up, formatBytesPerSec(detail.downloadSpeed), formatBytesPerSec(detail.uploadSpeed)),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -396,8 +397,8 @@ private fun ProgressCard(detail: TorrentDetail) {
                     .clip(CircleShape),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                StatPill(Icons.Rounded.People, "${formatCount(detail.connectedSeeders)} seeds", Good)
-                StatPill(Icons.Rounded.Person, "${formatCount(detail.connectedLeechers)} peers")
+                StatPill(Icons.Rounded.People, str(R.string.seeds, formatCount(detail.connectedSeeders)), Good)
+                StatPill(Icons.Rounded.Person, str(R.string.peers, formatCount(detail.connectedLeechers)))
                 StatPill(Icons.Rounded.Schedule, etaText(detail.etaSeconds))
             }
         }
@@ -412,31 +413,31 @@ private fun StatusTab(detail: TorrentDetail, status: DownloadStatus?, onCopyHash
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            SectionCard("Transfer") {
-                DetailRow("State", statusLabel(shownState(detail, status)))
-                DetailRow("Downloaded", "${formatBytes(detail.downloadedBytes)} / ${formatBytes(detail.totalBytes)}")
-                DetailRow("Uploaded", formatBytes(detail.uploadedBytes))
-                DetailRow("Download speed", formatBytesPerSec(detail.downloadSpeed))
-                DetailRow("Upload speed", formatBytesPerSec(detail.uploadSpeed))
+            SectionCard(str(R.string.transfer)) {
+                DetailRow(str(R.string.state), statusLabel(shownState(detail, status)))
+                DetailRow(str(R.string.downloaded_2), "${formatBytes(detail.downloadedBytes)} / ${formatBytes(detail.totalBytes)}")
+                DetailRow(str(R.string.uploaded), formatBytes(detail.uploadedBytes))
+                DetailRow(str(R.string.download_speed), formatBytesPerSec(detail.downloadSpeed))
+                DetailRow(str(R.string.upload_speed), formatBytesPerSec(detail.uploadSpeed))
                 DetailRow("ETA", etaText(detail.etaSeconds))
-                DetailRow("Share ratio", String.format("%.2f", detail.shareRatio))
+                DetailRow(str(R.string.share_ratio), String.format("%.2f", detail.shareRatio))
             }
         }
         item {
-            SectionCard("Swarm") {
-                DetailRow("Seeders", "${detail.connectedSeeders} connected · ${detail.seeders} in swarm")
-                DetailRow("Leechers", "${detail.connectedLeechers} connected · ${detail.leechers} in swarm")
-                DetailRow("Peers", "${detail.peers.size} connected")
-                DetailRow("Availability", String.format("%.3f", detail.availability))
+            SectionCard(str(R.string.swarm)) {
+                DetailRow(str(R.string.seeders), str(R.string.connected_in_swarm, detail.connectedSeeders, detail.seeders))
+                DetailRow(str(R.string.leechers), str(R.string.connected_in_swarm, detail.connectedLeechers, detail.leechers))
+                DetailRow(str(R.string.peers_2), str(R.string.connected, detail.peers.size))
+                DetailRow(str(R.string.availability), String.format("%.3f", detail.availability))
             }
         }
         item {
-            SectionCard("Torrent") {
-                DetailRow("Info hash", detail.infoHash, mono = true, onClick = onCopyHash)
-                DetailRow("Save path", detail.savePath.ifBlank { "—" })
-                DetailRow("Files", detail.files.size.toString())
+            SectionCard(str(R.string.torrent)) {
+                DetailRow(str(R.string.info_hash), detail.infoHash, mono = true, onClick = onCopyHash)
+                DetailRow(str(R.string.save_path), detail.savePath.ifBlank { "—" })
+                DetailRow(str(R.string.files_3), detail.files.size.toString())
                 DetailRow(
-                    "Pieces",
+                    str(R.string.pieces),
                     "${detail.piecesDone}/${detail.piecesTotal} · ${formatBytes(detail.pieceLength)}",
                 )
             }
@@ -466,22 +467,22 @@ private fun FilesTab(
             OutlinedButton(
                 onClick = { draft = detail.files.associate { it.index to FilePriority.NORMAL } },
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            ) { Text("All") }
+            ) { Text(str(R.string.all)) }
             OutlinedButton(
                 onClick = { draft = detail.files.associate { it.index to FilePriority.IGNORE } },
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            ) { Text("None") }
+            ) { Text(str(R.string.none)) }
             Button(
                 onClick = {
                     onApply(detail.files.map { effective[it.index] ?: FilePriority.NORMAL })
                     draft = emptyMap()
                 },
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            ) { Text("Apply") }
-            TextButton(onClick = { draft = emptyMap() }) { Text("Reset") }
+            ) { Text(str(R.string.apply)) }
+            TextButton(onClick = { draft = emptyMap() }) { Text(str(R.string.reset)) }
         }
         Text(
-            text = "${formatBytes(selectedSize)} selected",
+            text = str(R.string.selected, formatBytes(selectedSize)),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -489,8 +490,8 @@ private fun FilesTab(
         if (detail.files.isEmpty()) {
             EmptyState(
                 icon = Icons.Rounded.Download,
-                title = "Files are loading",
-                body = "The file list appears after the torrent metadata arrives.",
+                title = str(R.string.files_are_loading),
+                body = str(R.string.the_file_list_appears_after_the),
             )
         } else {
             LazyColumn(
@@ -595,7 +596,7 @@ private fun TrackersTab(
             ) {
                 Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.size(6.dp))
-                Text("Edit trackers")
+                Text(str(R.string.edit_trackers))
             }
             OutlinedButton(
                 onClick = onReannounce,
@@ -604,11 +605,11 @@ private fun TrackersTab(
             ) {
                 Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.size(6.dp))
-                Text("Reannounce")
+                Text(str(R.string.reannounce))
             }
         }
         Text(
-            text = "DHT, LSD and PEX are used by libtorrent for peer discovery.",
+            text = str(R.string.dht_lsd_and_pex_are_used),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -616,8 +617,8 @@ private fun TrackersTab(
         if (detail.trackers.isEmpty()) {
             EmptyState(
                 icon = Icons.Rounded.LinkOff,
-                title = "No trackers",
-                body = "Add announce URLs to find peers. The magnet or .torrent may not contain any.",
+                title = str(R.string.no_trackers),
+                body = str(R.string.add_announce_urls_to_find_peers),
             )
         } else {
             LazyColumn(
@@ -685,8 +686,8 @@ private fun PeersTab(detail: TorrentDetail) {
     if (detail.peers.isEmpty()) {
         EmptyState(
             icon = Icons.Rounded.Person,
-            title = "No peers connected",
-            body = "Peers appear when the tracker, DHT or PEX returns candidates.",
+            title = str(R.string.no_peers_connected),
+            body = str(R.string.peers_appear_when_the_tracker_dht),
         )
     } else {
         LazyColumn(
@@ -722,21 +723,21 @@ private fun PeerRow(peer: TorrentPeer) {
                 )
                 if (peer.isSeed) {
                     Text(
-                        "seed",
+                        str(R.string.seed_label),
                         style = MaterialTheme.typography.labelSmall,
                         color = Good,
                     )
                 }
             }
             Text(
-                text = peer.client.ifBlank { "Unknown client" },
+                text = peer.client.ifBlank { str(R.string.unknown_client) },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 StatPill(Icons.Rounded.Download, formatBytesPerSec(peer.downloadSpeed.toLong()), Good)
                 StatPill(Icons.Rounded.Storage, "${(peer.progress * 100).toInt()}%")
-                StatPill(Icons.Rounded.Schedule, "${formatBytes(peer.downloaded)} down")
+                StatPill(Icons.Rounded.Schedule, str(R.string.downloaded_from_peer, formatBytes(peer.downloaded)))
             }
         }
     }
@@ -787,9 +788,9 @@ private fun statusLabel(state: String): String {
 }
 
 private fun priorityLabel(priority: FilePriority): String = when (priority) {
-    FilePriority.NORMAL -> "Normal"
-    FilePriority.HIGH -> "High"
-    FilePriority.IGNORE -> "Skip"
+    FilePriority.NORMAL -> str(R.string.normal)
+    FilePriority.HIGH -> str(R.string.high)
+    FilePriority.IGNORE -> str(R.string.skip)
 }
 
 private fun nextPriority(priority: FilePriority): FilePriority = when (priority) {
@@ -799,10 +800,10 @@ private fun nextPriority(priority: FilePriority): FilePriority = when (priority)
 }
 
 private fun trackerLabel(state: TrackerState): String = when (state) {
-    TrackerState.WORKING -> "Working"
-    TrackerState.UPDATING -> "Updating"
-    TrackerState.NOT_CONTACTED -> "Not contacted"
-    TrackerState.NOT_WORKING -> "Not working"
+    TrackerState.WORKING -> str(R.string.working_2)
+    TrackerState.UPDATING -> str(R.string.updating)
+    TrackerState.NOT_CONTACTED -> str(R.string.not_contacted)
+    TrackerState.NOT_WORKING -> str(R.string.not_working)
 }
 
 private fun trackerColor(state: TrackerState): Color = when (state) {

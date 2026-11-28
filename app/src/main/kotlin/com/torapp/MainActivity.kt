@@ -1,5 +1,7 @@
 package com.torapp
 
+import com.torapp.R
+import com.torapp.i18n.str
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -70,7 +72,7 @@ class MainActivity : ComponentActivity() {
                 val ok = container.repository.importTorrent(torrentUri, displayName)
                 Toast.makeText(
                     this@MainActivity,
-                    if (ok) "Torrent added" else "Could not read .torrent file",
+                    if (ok) str(R.string.torrent_added) else str(R.string.could_not_read_torrent_file),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -89,7 +91,7 @@ class MainActivity : ComponentActivity() {
             .find(raw)?.value
             ?: raw
         if (!container.repository.addMagnet(magnet)) {
-            Toast.makeText(this, "No magnet or info hash found", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, str(R.string.no_magnet_or_info_hash_found), Toast.LENGTH_SHORT).show()
         }
     }
 

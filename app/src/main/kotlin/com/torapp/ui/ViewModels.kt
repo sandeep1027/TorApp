@@ -1,5 +1,7 @@
 package com.torapp.ui
 
+import com.torapp.R
+import com.torapp.i18n.str
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.torapp.AppContainer
@@ -64,12 +66,21 @@ data class SearchUiState(
     val quality: QualityFilter = QualityFilter.ANY,
 )
 
-enum class QualityFilter(val label: String) {
-    ANY("Any quality"),
-    UHD("4K"),
-    FULL_HD("1080p"),
-    HD("720p"),
-    HEVC("x265");
+enum class QualityFilter {
+    ANY,
+    UHD,
+    FULL_HD,
+    HD,
+    HEVC;
+
+    val label: String
+        get() = when (this) {
+            ANY -> str(R.string.any_quality)
+            UHD -> "4K"
+            FULL_HD -> "1080p"
+            HD -> "720p"
+            HEVC -> "x265"
+        }
 
     fun accepts(title: String): Boolean {
         if (this == ANY) return true
@@ -163,7 +174,7 @@ class SearchViewModel(
                         if (results == null) {
                             per[source.id] = SourceStatus(
                                 loading = false,
-                                error = "timed out after ${SEARCH_TIMEOUT_MS / 1000}s",
+                                error = str(R.string.timed_out_after_s, SEARCH_TIMEOUT_MS / 1000),
                                 code = "timeout",
                             )
                         } else {
@@ -182,7 +193,7 @@ class SearchViewModel(
                             code = if (e is HttpException && e.status > 0) {
                                 "HTTP ${e.status}"
                             } else {
-                                "no response"
+                                str(R.string.no_response)
                             },
                         )
                     } finally {
@@ -338,6 +349,7 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
     }
 
     fun resetDownloadDir() = store.resetDownloadDir()
+    fun setDownloadDir(path: String) = store.update { it.copy(downloadDir = path) }
 
     fun setTorboxToken(value: String) = store.update { it.copy(torboxToken = value.trim()) }
     fun setRealDebridToken(value: String) = store.update { it.copy(realDebridToken = value.trim()) }
@@ -401,13 +413,13 @@ class TorrentDetailsViewModel(
             when (record?.status) {
                 DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> {
                     repository.pause(id)
-                    _notices.emit("Download paused")
+                    _notices.emit(str(R.string.download_paused))
                 }
                 DownloadStatus.PAUSED -> {
                     repository.resume(id)
-                    _notices.emit("Download resumed")
+                    _notices.emit(str(R.string.download_resumed))
                 }
-                else -> _notices.emit("Nothing to pause or resume")
+                else -> _notices.emit(str(R.string.nothing_to_pause_or_resume))
             }
             refresh()
         }
@@ -416,7 +428,7 @@ class TorrentDetailsViewModel(
     fun reannounce() {
         viewModelScope.launch {
             repository.reannounce(id)
-            _notices.emit("Tracker reannounce requested")
+            _notices.emit(str(R.string.tracker_reannounce_requested))
             refresh()
         }
     }
@@ -424,7 +436,7 @@ class TorrentDetailsViewModel(
     fun recheck() {
         viewModelScope.launch {
             repository.recheck(id)
-            _notices.emit("Recheck started")
+            _notices.emit(str(R.string.recheck_started))
             refresh()
         }
     }
@@ -437,11 +449,11 @@ class TorrentDetailsViewModel(
                 .distinct()
             val invalid = urls.firstOrNull { !isTrackerUrl(it) }
             if (invalid != null) {
-                _notices.emit("Invalid tracker: $invalid")
+                _notices.emit(str(R.string.invalid_tracker, invalid))
                 return@launch
             }
             val ok = repository.replaceTrackers(id, urls)
-            _notices.emit(if (ok) "Trackers updated" else "Could not update trackers")
+            _notices.emit(if (ok) str(R.string.trackers_updated) else str(R.string.could_not_update_trackers))
             refresh()
         }
     }
@@ -449,7 +461,7 @@ class TorrentDetailsViewModel(
     fun applyFilePriorities(priorities: List<FilePriority>) {
         viewModelScope.launch {
             val ok = repository.setFilePriorities(id, priorities)
-            _notices.emit(if (ok) "File priorities applied" else "Could not apply file priorities")
+            _notices.emit(if (ok) str(R.string.file_priorities_applied) else str(R.string.could_not_apply_file_priorities))
             refresh()
         }
     }
@@ -462,7 +474,7 @@ class TorrentDetailsViewModel(
     fun setLimits(downloadKbps: Int, uploadKbps: Int) {
         viewModelScope.launch {
             repository.setTorrentLimits(id, downloadKbps, uploadKbps)
-            _notices.emit("Torrent speed limits updated")
+            _notices.emit(str(R.string.torrent_speed_limits_updated))
             refresh()
         }
     }
@@ -487,7 +499,7 @@ class WatchlistViewModel(private val manager: WatchManager) : ViewModel() {
             id = rule.id.ifBlank { java.util.UUID.randomUUID().toString() },
             name = rule.name.trim().ifBlank {
                 rule.query.trim().ifBlank {
-                    rule.feedUrl.substringAfterLast('/').ifBlank { "Watchlist rule" }
+                    rule.feedUrl.substringAfterLast('/').ifBlank { str(R.string.watchlist_rule) }
                 }
             },
             query = rule.query.trim(),
@@ -496,7 +508,7 @@ class WatchlistViewModel(private val manager: WatchManager) : ViewModel() {
             intervalMinutes = rule.intervalMinutes.coerceIn(15, 1440),
         )
         manager.save(cleaned)
-        _message.value = if (editing) "Watchlist rule saved" else "Watchlist rule added"
+        _message.value = if (editing) str(R.string.watchlist_rule_saved) else str(R.string.watchlist_rule_added)
     }
 
     fun toggle(id: String, enabled: Boolean) = manager.setEnabled(id, enabled)
@@ -506,7 +518,7 @@ class WatchlistViewModel(private val manager: WatchManager) : ViewModel() {
     fun runNow(id: String) {
         viewModelScope.launch {
             val added = manager.runNow(id)
-            _message.value = if (added > 0) "$added new download(s) added" else "No new results"
+            _message.value = if (added > 0) str(R.string.new_downloads_added, added) else str(R.string.no_new_results)
         }
     }
 

@@ -53,6 +53,8 @@ class AppContainer(context: Context) {
     val installer = UpdateInstaller(appContext)
     val streamServer = com.torapp.stream.StreamServer(appContext, repository)
 
+    val lanShare = com.torapp.stream.LanShare(repository, streamServer)
+
     fun start() {
         repository.start()
         watchManager.start()
@@ -72,6 +74,7 @@ class AppContainer(context: Context) {
     }
 
     fun shutdown() {
+        lanShare.stop()
         streamServer.stop()
         repository.shutdown()
         scope.cancel()

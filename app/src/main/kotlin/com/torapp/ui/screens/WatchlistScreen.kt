@@ -1,5 +1,7 @@
 package com.torapp.ui.screens
 
+import com.torapp.R
+import com.torapp.i18n.str
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.torapp.data.WatchRule
 import com.torapp.ui.WatchlistViewModel
 import com.torapp.ui.components.EmptyState
+import com.torapp.ui.components.focusOutline
 import com.torapp.core.format.formatRelative
 
 @Composable
@@ -74,26 +77,26 @@ fun WatchlistScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = str(R.string.back))
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("Watchlist & RSS", style = MaterialTheme.typography.headlineMedium)
+                Text(str(R.string.watchlist_rss), style = MaterialTheme.typography.headlineMedium)
                 Text(
-                    "Automatic downloads while TorApp is running",
+                    str(R.string.automatic_downloads_while_torapp_is_running),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             IconButton(onClick = { editing = WatchRule(id = "", name = "") }) {
-                Icon(Icons.Rounded.Add, contentDescription = "Add rule")
+                Icon(Icons.Rounded.Add, contentDescription = str(R.string.add_rule))
             }
         }
 
         if (rules.isEmpty()) {
             EmptyState(
                 icon = Icons.Rounded.NotificationsActive,
-                title = "No watch rules",
-                body = "Add a search query or an RSS feed. New matching magnets are queued automatically.",
+                title = str(R.string.no_watch_rules),
+                body = str(R.string.add_a_search_query_or_an),
             )
         } else {
             LazyColumn(
@@ -135,7 +138,9 @@ private fun WatchRuleCard(
     onEdit: () -> Unit,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusOutline(MaterialTheme.shapes.large),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = MaterialTheme.shapes.large,
     ) {
@@ -147,7 +152,7 @@ private fun WatchRuleCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(rule.name, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        if (rule.feedUrl.isNotBlank()) "RSS · ${rule.feedUrl}" else "Search · ${rule.query}",
+                        if (rule.feedUrl.isNotBlank()) str(R.string.rss, rule.feedUrl) else str(R.string.search_2, rule.query),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -156,17 +161,19 @@ private fun WatchRuleCard(
                 Switch(checked = rule.enabled, onCheckedChange = onToggle)
             }
             Text(
-                "Every ${rule.intervalMinutes} min · min ${rule.minSeeders} seeders · " +
-                    (rule.lastChecked.takeIf { it > 0 }?.let {
-                        "checked ${formatRelative(it / 1000, System.currentTimeMillis() / 1000)}"
-                    } ?: "never checked"),
+                listOf(
+                    str(R.string.every_min_minimum_seeders, rule.intervalMinutes, rule.minSeeders),
+                    rule.lastChecked.takeIf { it > 0 }?.let {
+                        str(R.string.checked, formatRelative(it / 1000, System.currentTimeMillis() / 1000))
+                    } ?: str(R.string.never_checked),
+                ).joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             val filters = listOf(
-                "Quality" to rule.quality,
-                "Must include" to rule.includeWords,
-                "Exclude" to rule.excludeWords,
+                str(R.string.quality) to rule.quality,
+                str(R.string.must_include) to rule.includeWords,
+                str(R.string.exclude) to rule.excludeWords,
             ).filter { it.second.isNotBlank() }
             if (filters.isNotEmpty()) {
                 Text(
@@ -179,13 +186,13 @@ private fun WatchRuleCard(
                 OutlinedButton(onClick = onRun) {
                     Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("Run now")
+                    Text(str(R.string.run_now))
                 }
                 IconButton(onClick = onEdit) {
-                    Icon(Icons.Rounded.Edit, contentDescription = "Edit rule")
+                    Icon(Icons.Rounded.Edit, contentDescription = str(R.string.edit_rule))
                 }
                 IconButton(onClick = onDelete) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Delete rule")
+                    Icon(Icons.Rounded.Delete, contentDescription = str(R.string.delete_rule))
                 }
             }
         }
@@ -222,23 +229,23 @@ private fun WatchRuleDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isNew) "New watch rule" else "Edit watch rule") },
+        title = { Text(if (isNew) str(R.string.new_watch_rule) else str(R.string.edit_watch_rule)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                field(name, "Name (optional)") { name = it }
-                field(query, "Search query") { query = it }
-                field(feed, "Or RSS feed URL") { feed = it }
-                field(quality, "Quality, any of (e.g. 1080p, 720p)") { quality = it }
-                field(include, "Title must include") { include = it }
-                field(exclude, "Exclude words (e.g. cam, ts)") { exclude = it }
+                field(name, str(R.string.name_optional)) { name = it }
+                field(query, str(R.string.search_query)) { query = it }
+                field(feed, str(R.string.or_rss_feed_url)) { feed = it }
+                field(quality, str(R.string.quality_any_of_e_g_1080p)) { quality = it }
+                field(include, str(R.string.title_must_include)) { include = it }
+                field(exclude, str(R.string.exclude_words_e_g_cam_ts)) { exclude = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = minSeeders,
                         onValueChange = { minSeeders = it.filter(Char::isDigit).take(5) },
-                        label = { Text("Min seeders") },
+                        label = { Text(str(R.string.min_seeders)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f),
@@ -246,14 +253,14 @@ private fun WatchRuleDialog(
                     OutlinedTextField(
                         value = interval,
                         onValueChange = { interval = it.filter(Char::isDigit).take(4) },
-                        label = { Text("Minutes") },
+                        label = { Text(str(R.string.minutes)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
                 }
                 Text(
-                    "RSS feeds must contain magnet links. Seeders apply to searches only.",
+                    str(R.string.rss_feeds_must_contain_magnet_links),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -276,8 +283,8 @@ private fun WatchRuleDialog(
                         ),
                     )
                 },
-            ) { Text(if (isNew) "Add" else "Save") }
+            ) { Text(if (isNew) str(R.string.add) else str(R.string.save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(str(R.string.cancel)) } },
     )
 }

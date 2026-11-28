@@ -1,5 +1,7 @@
 package com.torapp.data
 
+import com.torapp.R
+import com.torapp.i18n.str
 import com.torapp.core.debrid.DebridAccount
 import com.torapp.core.debrid.DebridClient
 import com.torapp.core.debrid.DebridException
@@ -37,10 +39,10 @@ class DebridRepository(
 
     fun client(provider: DebridProvider): DebridClient {
         if (!isEnabled()) {
-            throw DebridException(provider, "Debrid is disabled. Enable it in Settings first.")
+            throw DebridException(provider, str(R.string.debrid_is_disabled_enable_it_in))
         }
         val token = token(provider)
-            ?: throw DebridException(provider, "${provider.label()} token is missing from Settings.")
+            ?: throw DebridException(provider, str(R.string.token_is_missing_from_settings, provider.label()))
         return createDebridClient(provider, token, fetcher)
     }
 
@@ -75,7 +77,7 @@ class DebridRepository(
         torrent: DebridTorrent,
         files: List<DebridFile>,
     ): List<DebridResolution> {
-        if (files.isEmpty()) throw DebridException(provider, "Choose at least one file.")
+        if (files.isEmpty()) throw DebridException(provider, str(R.string.choose_at_least_one_file))
         return client(provider).resolveFiles(torrent, files)
     }
 
@@ -95,7 +97,7 @@ class DebridRepository(
                     it.path.endsWith("/$fileName", ignoreCase = true)
             }
             ?: chooseDebridFile(torrent.files)
-            ?: throw DebridException(provider, "The provider returned no files for this torrent.")
+            ?: throw DebridException(provider, str(R.string.the_provider_returned_no_files_for))
         return client.resolveFile(torrent, file)
     }
 

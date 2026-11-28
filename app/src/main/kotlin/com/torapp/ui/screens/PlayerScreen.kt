@@ -1,5 +1,6 @@
 package com.torapp.ui.screens
 
+import com.torapp.i18n.str
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
@@ -105,6 +106,11 @@ import com.torapp.data.SubtitleResult
 import com.torapp.data.DownloadRepository
 import com.torapp.data.MediaChoice
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import com.torapp.core.media.Chapter
 import com.torapp.core.media.ReleaseName
 import com.torapp.core.media.episodeLabel
@@ -159,7 +165,7 @@ fun PlayerScreen(
     val appSettings by container.settings.settings.collectAsStateWithLifecycle()
     var autoDeleted by remember(id) { mutableStateOf(false) }
     val isDirect = directUrl != null
-    val recordTitle = directTitle ?: historyRecord?.name ?: downloadRecord?.name ?: "Player"
+    val recordTitle = directTitle ?: historyRecord?.name ?: downloadRecord?.name ?: str(R.string.player)
     val files = remember(historyRecord, stream, isDirect) {
         if (stream || isDirect) emptyList() else historyRecord?.let(::resolveMediaFiles).orEmpty()
     }
@@ -288,6 +294,10 @@ fun PlayerScreen(
     var gestureText by remember { mutableStateOf("") }
     var locked by remember { mutableStateOf(false) }
     var unlockVisible by remember { mutableStateOf(false) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    var holding by remember { mutableStateOf(false) }
+    var viewSize by remember { mutableStateOf(IntSize.Zero) }
     var chapters by remember { mutableStateOf<List<Chapter>>(emptyList()) }
     var showChapters by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -295,9 +305,9 @@ fun PlayerScreen(
     if (!isDirect && historyRecord == null && downloadRecord == null) {
         EmptyState(
             icon = Icons.Rounded.VideoLibrary,
-            title = "Download not found",
-            body = "It may have been removed from the library.",
-            actionLabel = "Back",
+            title = str(R.string.download_not_found),
+            body = str(R.string.it_may_have_been_removed_from),
+            actionLabel = str(R.string.back),
             onAction = onBack,
         )
         return
@@ -313,13 +323,13 @@ fun PlayerScreen(
         ) {
             CircularProgressIndicator(color = Color.White)
             Spacer(Modifier.height(16.dp))
-            Text("Preparing stream…", color = Color.White, style = MaterialTheme.typography.titleMedium)
+            Text(str(R.string.preparing_stream), color = Color.White, style = MaterialTheme.typography.titleMedium)
             Text(
-                "Waiting for the torrent's file list",
+                str(R.string.waiting_for_the_torrent_s_file),
                 color = Color.White.copy(alpha = 0.7f),
                 style = MaterialTheme.typography.bodySmall,
             )
-            TextButton(onClick = onBack) { Text("Back") }
+            TextButton(onClick = onBack) { Text(str(R.string.back)) }
         }
         return
     }
@@ -332,10 +342,10 @@ fun PlayerScreen(
         ) {
             EmptyState(
                 icon = Icons.Rounded.VideoLibrary,
-                title = "Nothing to play",
-                body = "This torrent has no audio or video file that TorApp recognises.",
+                title = str(R.string.nothing_to_play),
+                body = str(R.string.this_torrent_has_no_audio_or),
             )
-            TextButton(onClick = onBack) { Text("Back") }
+            TextButton(onClick = onBack) { Text(str(R.string.back)) }
         }
         return
     }
@@ -466,7 +476,7 @@ fun PlayerScreen(
         val current = player.currentMediaItem ?: return
         val config = MediaItem.SubtitleConfiguration.Builder(uri)
             .setMimeType(subtitleMime(uri))
-            .setLabel(uri.lastPathSegment ?: "External subtitle")
+            .setLabel(uri.lastPathSegment ?: str(R.string.external_subtitle))
             .setLanguage(language)
             // Shown at once; the user asked for it.
             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
@@ -538,7 +548,7 @@ fun PlayerScreen(
             }.onSuccess {
                 subtitleResults = it
             }.onFailure {
-                subtitleSearchError = it.message ?: "Subtitle search failed"
+                subtitleSearchError = it.message ?: str(R.string.subtitle_search_failed)
             }
             subtitleSearching = false
         }
@@ -555,11 +565,11 @@ fun PlayerScreen(
                         showSubtitleSearch = false
                         showTracks = false
                     } else {
-                        subtitleSearchError = "Could not download subtitle"
+                        subtitleSearchError = str(R.string.could_not_download_subtitle)
                     }
                 }
                 .onFailure {
-                    subtitleSearchError = it.message ?: "Subtitle download failed"
+                    subtitleSearchError = it.message ?: str(R.string.subtitle_download_failed)
                 }
             subtitleSearching = false
         }
@@ -599,6 +609,8 @@ fun PlayerScreen(
                 resumeLoadedFor = null
                 error = null
                 chapters = emptyList()
+                zoom = 1f
+                pan = Offset.Zero
                 applyTrackPreference()
                 cancelNextCountdown()
             }
@@ -639,7 +651,7 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(playerError: PlaybackException) {
-                error = playerError.message ?: "Playback failed"
+                error = playerError.message ?: str(R.string.playback_failed)
             }
 
             override fun onTracksChanged(currentTracks: Tracks) {
@@ -872,7 +884,7 @@ fun PlayerScreen(
             .background(Color.Black)
             .focusRequester(focusRequester)
             .focusable()
-            .semantics { contentDescription = "Video player" }
+            .semantics { contentDescription = str(R.string.video_player) }
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val toggle = { if (player.isPlaying) player.pause() else player.play() }
@@ -905,7 +917,15 @@ fun PlayerScreen(
             },
     ) {
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { viewSize = it }
+                .graphicsLayer {
+                    scaleX = zoom
+                    scaleY = zoom
+                    translationX = pan.x
+                    translationY = pan.y
+                },
             factory = { ctx ->
                 (LayoutInflater.from(ctx).inflate(R.layout.view_player, null) as PlayerView).apply {
                     this.player = exoPlayer
@@ -960,22 +980,54 @@ fun PlayerScreen(
                     gestureMode = mode
                     gestureText = text
                 },
+                onZoom = { factor, moved ->
+                    zoom = (zoom * factor).coerceIn(1f, 4f)
+                    // Never drag the picture past its own edges.
+                    val maxX = viewSize.width * (zoom - 1f) / 2f
+                    val maxY = viewSize.height * (zoom - 1f) / 2f
+                    pan = Offset(
+                        (pan.x + moved.x * zoom).coerceIn(-maxX, maxX),
+                        (pan.y + moved.y * zoom).coerceIn(-maxY, maxY),
+                    )
+                    gestureMode = GestureMode.ZOOM
+                    gestureText = "${(zoom * 100).roundToInt()}%"
+                },
+                onHold = { active ->
+                    // Only worth doing while something is playing.
+                    if (active && player.isPlaying) {
+                        holding = true
+                        player.setPlaybackSpeed(2f)
+                    } else if (!active && holding) {
+                        holding = false
+                        player.setPlaybackSpeed(speed)
+                    }
+                },
             )
+
+            if (holding) {
+                GestureFeedback(
+                    mode = GestureMode.SPEED,
+                    text = "2x",
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 80.dp),
+                )
+            }
 
             PlayerControlsOverlay(
                 visible = controlsVisible && error == null,
                 title = when {
-                    isDirect -> directTitle ?: "Debrid stream"
+                    isDirect -> directTitle ?: str(R.string.debrid_stream)
                     stream -> streamFile?.name ?: recordTitle
                     else -> files.getOrNull(currentIndex)?.name ?: recordTitle
                 },
                 subtitle = when {
-                    isDirect -> "Debrid direct stream"
+                    isDirect -> str(R.string.debrid_direct_stream)
                     streamStatus != null && streamChoices.size > 1 ->
-                        "${streamIndex() + 1} of ${streamChoices.size} · Streaming while downloading"
-                    streamStatus != null -> "Streaming while downloading"
-                    stream -> "Local stream"
-                    else -> "${currentIndex + 1} of ${files.size} · $recordTitle"
+                        str(R.string.of_streaming_while_downloading, streamIndex() + 1, streamChoices.size)
+                    streamStatus != null -> str(R.string.streaming_while_downloading)
+                    stream -> str(R.string.local_stream)
+                    else -> str(R.string.of, currentIndex + 1, files.size, recordTitle)
                 },
                 isPlaying = isPlaying,
                 isBuffering = isBuffering,
@@ -1045,12 +1097,12 @@ fun PlayerScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            "Next in ${remaining}s",
+                            str(R.string.next_in_s, remaining),
                             color = Color.White,
                             style = MaterialTheme.typography.titleSmall,
                         )
-                        TextButton(onClick = { cancelNextCountdown() }) { Text("Cancel") }
-                        TextButton(onClick = { playNextNow() }) { Text("Play next") }
+                        TextButton(onClick = { cancelNextCountdown() }) { Text(str(R.string.cancel)) }
+                        TextButton(onClick = { playNextNow() }) { Text(str(R.string.play_next)) }
                     }
                 }
             }
@@ -1126,7 +1178,7 @@ fun PlayerScreen(
                     .navigationBarsPadding(),
             ) {
                 Text(
-                    text = "Up next",
+                    text = str(R.string.up_next),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
@@ -1232,21 +1284,20 @@ fun PlayerScreen(
     if (showSubtitleKeyPrompt) {
         AlertDialog(
             onDismissRequest = { showSubtitleKeyPrompt = false },
-            title = { Text("OpenSubtitles API key required") },
+            title = { Text(str(R.string.opensubtitles_api_key_required)) },
             text = {
                 Text(
-                    "Add a free OpenSubtitles API key in Settings → Subtitles before searching online. " +
-                        "Each person supplies their own key.",
+                    str(R.string.add_a_free_opensubtitles_api_key),
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     showSubtitleKeyPrompt = false
                     onOpenSettings()
-                }) { Text("Open Settings") }
+                }) { Text(str(R.string.open_settings)) }
             },
             dismissButton = {
-                TextButton(onClick = { showSubtitleKeyPrompt = false }) { Text("Cancel") }
+                TextButton(onClick = { showSubtitleKeyPrompt = false }) { Text(str(R.string.cancel)) }
             },
         )
     }
@@ -1264,13 +1315,13 @@ fun PlayerScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item {
-                    Text("Online subtitles", style = MaterialTheme.typography.titleLarge)
+                    Text(str(R.string.online_subtitles), style = MaterialTheme.typography.titleLarge)
                 }
                 item {
                     OutlinedTextField(
                         value = subtitleQuery,
                         onValueChange = { subtitleQuery = it },
-                        label = { Text("Title") },
+                        label = { Text(str(R.string.title)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1283,7 +1334,7 @@ fun PlayerScreen(
                         OutlinedTextField(
                             value = subtitleLanguage,
                             onValueChange = { subtitleLanguage = it },
-                            label = { Text("Language") },
+                            label = { Text(str(R.string.language)) },
                             singleLine = true,
                             modifier = Modifier.width(120.dp),
                         )
@@ -1291,7 +1342,7 @@ fun PlayerScreen(
                             onClick = ::runSubtitleSearch,
                             enabled = !subtitleSearching,
                         ) {
-                            Text(if (subtitleSearching) "Searching…" else "Search")
+                            Text(if (subtitleSearching) str(R.string.searching) else str(R.string.search))
                         }
                     }
                 }
@@ -1323,7 +1374,7 @@ fun PlayerScreen(
                         },
                         supportingContent = {
                             Text(
-                                "${result.language} · ${result.release} · ${result.downloads} downloads",
+                                str(R.string.downloads_2, result.language, result.release, result.downloads),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1372,7 +1423,7 @@ private fun TracksSheet(
         ) {
             item {
                 Text(
-                    text = "Audio & subtitles",
+                    text = str(R.string.audio_subtitles),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
@@ -1381,15 +1432,15 @@ private fun TracksSheet(
                 TextButton(
                     onClick = onLoadSubtitle,
                     modifier = Modifier.padding(horizontal = 8.dp),
-                ) { Text("Load subtitle file…") }
+                ) { Text(str(R.string.load_subtitle_file)) }
                 TextButton(
                     onClick = onSearchOnline,
                     modifier = Modifier.padding(horizontal = 8.dp),
-                ) { Text("Search online subtitles…") }
+                ) { Text(str(R.string.search_online_subtitles)) }
             }
             item {
                 Text(
-                    text = "Subtitle size",
+                    text = str(R.string.subtitle_size),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 )
@@ -1407,7 +1458,7 @@ private fun TracksSheet(
                         .padding(horizontal = 20.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Subtitle background", style = MaterialTheme.typography.titleSmall)
+                    Text(str(R.string.subtitle_background), style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.weight(1f))
                     Switch(
                         checked = subtitleBackground,
@@ -1417,7 +1468,7 @@ private fun TracksSheet(
             }
             item {
                 Text(
-                    text = "Subtitle colour",
+                    text = str(R.string.subtitle_colour),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 )
@@ -1426,9 +1477,9 @@ private fun TracksSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf(
-                        android.graphics.Color.WHITE to "White",
-                        android.graphics.Color.YELLOW to "Yellow",
-                        android.graphics.Color.CYAN to "Cyan",
+                        android.graphics.Color.WHITE to str(R.string.white),
+                        android.graphics.Color.YELLOW to str(R.string.yellow),
+                        android.graphics.Color.CYAN to str(R.string.cyan),
                     ).forEach { (colour, label) ->
                         FilterChip(
                             selected = subtitleColor == colour,
@@ -1440,7 +1491,7 @@ private fun TracksSheet(
             }
             item {
                 Text(
-                    text = "Subtitle edge",
+                    text = str(R.string.subtitle_edge),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 )
@@ -1449,9 +1500,9 @@ private fun TracksSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf(
-                        CaptionStyleCompat.EDGE_TYPE_NONE to "None",
-                        CaptionStyleCompat.EDGE_TYPE_OUTLINE to "Outline",
-                        CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW to "Shadow",
+                        CaptionStyleCompat.EDGE_TYPE_NONE to str(R.string.none),
+                        CaptionStyleCompat.EDGE_TYPE_OUTLINE to str(R.string.outline),
+                        CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW to str(R.string.shadow),
                     ).forEach { (edge, label) ->
                         FilterChip(
                             selected = subtitleEdge == edge,
@@ -1463,7 +1514,7 @@ private fun TracksSheet(
             }
             item {
                 Text(
-                    text = "Subtitle offset",
+                    text = str(R.string.subtitle_offset),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 )
@@ -1488,18 +1539,18 @@ private fun TracksSheet(
             if (tracks == null) {
                 item {
                     Text(
-                        text = "Tracks will appear when the media is ready.",
+                        text = str(R.string.tracks_will_appear_when_the_media),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                     )
                 }
             } else {
-                item { TrackSection("Subtitles") }
+                item { TrackSection(str(R.string.subtitles)) }
                 item {
                     TrackRow(
-                        title = "Off",
-                        detail = "Hide all subtitles",
+                        title = str(R.string.off),
+                        detail = str(R.string.hide_all_subtitles),
                         selected = textChoices.none { it.selected },
                         onClick = {
                             player.trackSelectionParameters = player.trackSelectionParameters
@@ -1527,7 +1578,7 @@ private fun TracksSheet(
                     )
                 }
                 if (audioChoices.isNotEmpty()) {
-                    item { TrackSection("Audio") }
+                    item { TrackSection(str(R.string.audio)) }
                     items(audioChoices) { choice ->
                         TrackRow(
                             title = choice.title,
@@ -1543,7 +1594,7 @@ private fun TracksSheet(
                     }
                 }
                 if (videoChoices.size > 1) {
-                    item { TrackSection("Video") }
+                    item { TrackSection(str(R.string.video)) }
                     items(videoChoices) { choice ->
                         TrackRow(
                             title = choice.title,
@@ -1559,7 +1610,7 @@ private fun TracksSheet(
                 if (textChoices.isEmpty() && audioChoices.isEmpty() && videoChoices.isEmpty()) {
                     item {
                         Text(
-                            text = "No selectable tracks for this file.",
+                            text = str(R.string.no_selectable_tracks_for_this_file),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
@@ -1599,7 +1650,7 @@ private fun TrackRow(
             { Text(detail, style = MaterialTheme.typography.labelSmall) }
         },
         trailingContent = if (selected) {
-            { Icon(Icons.Rounded.Check, contentDescription = "Selected") }
+            { Icon(Icons.Rounded.Check, contentDescription = str(R.string.selected_2)) }
         } else {
             null
         },
@@ -1630,7 +1681,7 @@ private fun trackChoices(tracks: Tracks?, type: Int): List<TrackChoice> =
                     type = type,
                     title = format.label
                         ?: format.language?.uppercase()
-                        ?: "Track ${index + 1}",
+                        ?: str(R.string.track, index + 1),
                     detail = listOfNotNull(
                         format.codecs,
                         format.bitrate.takeIf { it > 0 }?.let { "${it / 1000} kbps" },

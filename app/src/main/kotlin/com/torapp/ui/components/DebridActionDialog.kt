@@ -1,5 +1,7 @@
 package com.torapp.ui.components
 
+import com.torapp.R
+import com.torapp.i18n.str
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -79,12 +81,12 @@ fun DebridActionDialog(
         if (busy) return
         busy = true
         error = null
-        progress = "Contacting ${target.label()}…"
+        progress = str(R.string.contacting, target.label())
         scope.launch {
             try {
                 val result = debrid.listFiles(target, magnet, cachedOnly) { progress = it }
                 if (result.files.isEmpty()) {
-                    error = "${target.label()} returned no files for this torrent."
+                    error = str(R.string.returned_no_files_for_this_torrent, target.label())
                 } else {
                     torrent = result
                     provider = target
@@ -99,7 +101,7 @@ fun DebridActionDialog(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e.message ?: "Debrid request failed"
+                error = e.message ?: str(R.string.debrid_request_failed)
             } finally {
                 busy = false
             }
@@ -112,12 +114,12 @@ fun DebridActionDialog(
         val currentProvider = provider ?: return
         val chosen = currentTorrent.files.filter { it.id in selected }
         if (chosen.isEmpty()) {
-            error = "Choose at least one file."
+            error = str(R.string.choose_at_least_one_file)
             return
         }
         busy = true
         error = null
-        progress = "Resolving selected files…"
+        progress = str(R.string.resolving_selected_files)
         scope.launch {
             try {
                 val resolutions = debrid.resolveFiles(
@@ -134,7 +136,7 @@ fun DebridActionDialog(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e.message ?: "Debrid resolution failed"
+                error = e.message ?: str(R.string.debrid_resolution_failed)
                 busy = false
             }
         }
@@ -149,21 +151,21 @@ fun DebridActionDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Debrid · $title", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        title = { Text(str(R.string.debrid, title), maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (providers.isEmpty()) {
                     Text(
-                        "Add a TorBox or Real-Debrid API token in Settings first.",
+                        str(R.string.add_a_torbox_or_real_debrid),
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    OutlinedButton(onClick = onOpenSettings) { Text("Open Settings") }
+                    OutlinedButton(onClick = onOpenSettings) { Text(str(R.string.open_settings)) }
                     return@Column
                 }
 
                 if (torrent == null) {
                     Text(
-                        "Pick a provider. Cached-only rejects torrents that are not already available.",
+                        str(R.string.pick_a_provider_cached_only_rejects),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -172,9 +174,9 @@ fun DebridActionDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Cached only", style = MaterialTheme.typography.titleSmall)
+                            Text(str(R.string.cached_only), style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "Only resolve files the provider already has.",
+                                str(R.string.only_resolve_files_the_provider_already),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -198,7 +200,7 @@ fun DebridActionDialog(
                                     Text(candidate.label(), style = MaterialTheme.typography.titleMedium)
                                     if (candidate == preferred) {
                                         Text(
-                                            " · recommended",
+                                            str(R.string.recommended),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary,
                                         )
@@ -210,14 +212,14 @@ fun DebridActionDialog(
                                         enabled = !busy,
                                     ) {
                                         Icon(Icons.Rounded.PlayArrow, null, Modifier.size(16.dp))
-                                        Text(" Stream")
+                                        Text(str(R.string.stream))
                                     }
                                     OutlinedButton(
                                         onClick = { loadFiles(candidate, DebridMode.DOWNLOAD) },
                                         enabled = !busy,
                                     ) {
                                         Icon(Icons.Rounded.Download, null, Modifier.size(16.dp))
-                                        Text(" Download")
+                                        Text(str(R.string.download_2))
                                     }
                                 }
                             }
@@ -232,9 +234,9 @@ fun DebridActionDialog(
                     )
                     Text(
                         if (mode == DebridMode.STREAM) {
-                            "Choose one file to stream."
+                            str(R.string.choose_one_file_to_stream)
                         } else {
-                            "Choose the files to download."
+                            str(R.string.choose_the_files_to_download)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -265,14 +267,14 @@ fun DebridActionDialog(
                                 selected = emptySet()
                                 error = null
                             },
-                        ) { Text("Back") }
+                        ) { Text(str(R.string.back)) }
                         Spacer(Modifier.weight(1f))
                         Button(enabled = !busy && selected.isNotEmpty(), onClick = { resolveSelected() }) {
                             Text(
                                 if (mode == DebridMode.STREAM) {
-                                    "Stream selected"
+                                    str(R.string.stream_selected)
                                 } else {
-                                    "Download ${selected.size} selected"
+                                    str(R.string.download_selected, selected.size)
                                 },
                             )
                         }
@@ -285,7 +287,7 @@ fun DebridActionDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text(progress.ifBlank { "Working…" }, style = MaterialTheme.typography.bodySmall)
+                        Text(progress.ifBlank { str(R.string.working) }, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 error?.let {
@@ -298,7 +300,7 @@ fun DebridActionDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
+            TextButton(onClick = onDismiss, enabled = !busy) { Text(str(R.string.cancel)) }
         },
     )
 }

@@ -1,5 +1,7 @@
 package com.torapp.ui
 
+import com.torapp.R
+import com.torapp.i18n.str
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -8,8 +10,18 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.text.selection.SelectionContainer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import com.torapp.ui.components.focusOutline
+import com.torapp.ui.components.isTelevision
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -71,17 +83,19 @@ import com.torapp.ui.screens.WatchlistScreen
 import com.torapp.ui.theme.TorAppTheme
 import kotlinx.coroutines.launch
 
-private data class Tab(
+private class Tab(
     val route: String,
-    val label: String,
     val icon: ImageVector,
-)
+    private val name: () -> String,
+) {
+    val label: String get() = name()
+}
 
 private val TABS = listOf(
-    Tab("search", "Search", Icons.Rounded.Search),
-    Tab("downloads", "Downloads", Icons.Rounded.Download),
-    Tab("library", "Library", Icons.Rounded.VideoLibrary),
-    Tab("settings", "Settings", Icons.Rounded.Settings),
+    Tab("search", Icons.Rounded.Search) { str(R.string.search) },
+    Tab("downloads", Icons.Rounded.Download) { str(R.string.downloads) },
+    Tab("library", Icons.Rounded.VideoLibrary) { str(R.string.library) },
+    Tab("settings", Icons.Rounded.Settings) { str(R.string.settings) },
 )
 
 @Composable
@@ -149,7 +163,7 @@ fun TorAppRoot(
             val entry = container.repository.streamEntry(id)
             when {
                 entry == null -> {
-                    scope.launch { snackbarHostState.showSnackbar("No playable file yet") }
+                    scope.launch { snackbarHostState.showSnackbar(str(R.string.no_playable_file_yet)) }
                     false
                 }
                 // External players do not handle our long-lived partial HTTP
@@ -158,7 +172,7 @@ fun TorAppRoot(
                 else -> {
                     val url = container.streamServer.urlFor(id)
                     if (url == null) {
-                        scope.launch { snackbarHostState.showSnackbar("No playable file yet") }
+                        scope.launch { snackbarHostState.showSnackbar(str(R.string.no_playable_file_yet)) }
                         false
                     } else {
                         StreamService.start(context)
@@ -170,7 +184,7 @@ fun TorAppRoot(
                         )
                         if (!opened) {
                             scope.launch {
-                                snackbarHostState.showSnackbar("No external player available")
+                                snackbarHostState.showSnackbar(str(R.string.no_external_player_available))
                             }
                         }
                         opened
@@ -192,6 +206,29 @@ fun TorAppRoot(
                 Unit
             } else {
                 navController.navigate("stream/$id")
+            }
+        }
+        val sharing by container.lanShare.session.collectAsStateWithLifecycle()
+        var showShare by remember { mutableStateOf(false) }
+        val shareItem: (String) -> Unit = { id ->
+            if (container.lanShare.session.value?.id == id) {
+                showShare = true
+            } else {
+                scope.launch {
+                    val name = container.repository.history.value
+                        .firstOrNull { it.id == id }?.name
+                        ?: container.repository.downloads.value.firstOrNull { it.id == id }?.name
+                        ?: "TorApp"
+                    val started = withContext(Dispatchers.IO) {
+                        container.lanShare.start(id, name)
+                    }
+                    if (started == null) {
+                        snackbarHostState.showSnackbar(str(R.string.connect_to_wi_fi_to_share))
+                    } else {
+                        StreamService.start(context)
+                        showShare = true
+                    }
+                }
             }
         }
         val playDebridUrl: (String, String) -> Unit = { url, title ->
@@ -244,11 +281,14 @@ fun TorAppRoot(
         // cold start never leaves the app without navigation.
         val showBottomBar = route == null || route in TABS.map { it.route }
 
+        // A television gets a side rail within reach of the remote, and a
+        // margin for screens that crop their edges.
+        val tv = remember(context) { isTelevision(context) }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
-                if (showBottomBar) {
+                if (showBottomBar && !tv) {
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface,
                     ) {
@@ -281,10 +321,32 @@ fun TorAppRoot(
                 }
             },
         ) { padding ->
+            Row(modifier = Modifier.padding(padding)) {
+            if (tv && showBottomBar) {
+                NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                    Spacer(Modifier.weight(1f))
+                    TABS.forEach { tab ->
+                        NavigationRailItem(
+                            selected = route == tab.route,
+                            onClick = { openTab(tab.route, true) },
+                            modifier = Modifier.focusOutline(RoundedCornerShape(16.dp)),
+                            icon = { Icon(tab.icon, contentDescription = null) },
+                            label = { Text(tab.label) },
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                }
+            }
             NavHost(
                 navController = navController,
                 startDestination = "search",
-                modifier = Modifier.padding(padding),
+                // The player uses the whole screen.
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(
+                        horizontal = if (tv && showBottomBar) 24.dp else 0.dp,
+                        vertical = if (tv && showBottomBar) 16.dp else 0.dp,
+                    ),
             ) {
                 composable("search") {
                     SearchScreen(
@@ -313,7 +375,7 @@ fun TorAppRoot(
                             scope.launch {
                                 val ok = container.repository.importTorrent(uri)
                                 snackbarHostState.showSnackbar(
-                                    if (ok) "Torrent added" else "Could not import .torrent",
+                                    if (ok) str(R.string.torrent_added) else str(R.string.could_not_import_torrent),
                                 )
                             }
                         },
@@ -326,7 +388,7 @@ fun TorAppRoot(
                                 openTab("downloads", false)
                             } else {
                                 scope.launch {
-                                    snackbarHostState.showSnackbar("Could not queue this torrent")
+                                    snackbarHostState.showSnackbar(str(R.string.could_not_queue_this_torrent))
                                 }
                             }
                         },
@@ -344,6 +406,7 @@ fun TorAppRoot(
                             }
                         },
                         onDetails = { navController.navigate("torrent/$it") },
+                        onShare = shareItem,
                         onSelectFiles = { navController.navigate("select/$it") },
                     )
                 }
@@ -351,6 +414,7 @@ fun TorAppRoot(
                     LibraryScreen(
                         viewModel = downloadsVm,
                         onPlay = playItem,
+                        onShare = shareItem,
                         resume = container.resume,
                         onContinue = { id, path, streaming ->
                             val screen = if (streaming) "stream" else "player"
@@ -365,7 +429,7 @@ fun TorAppRoot(
                             scope.launch {
                                 val ok = container.repository.exportToFolder(id)
                                 snackbarHostState.showSnackbar(
-                                    if (ok) "Exported to folder" else "Choose an export folder in Settings",
+                                    if (ok) str(R.string.exported_to_folder) else str(R.string.choose_an_export_folder_in_settings),
                                 )
                             }
                         },
@@ -373,7 +437,7 @@ fun TorAppRoot(
                             scope.launch {
                                 val ok = container.repository.exportToDownloads(id)
                                 snackbarHostState.showSnackbar(
-                                    if (ok) "Saved to Downloads/TorApp" else "Export failed",
+                                    if (ok) str(R.string.saved_to_downloads_torapp) else str(R.string.export_failed),
                                 )
                             }
                         },
@@ -387,6 +451,7 @@ fun TorAppRoot(
                         viewModel = downloadsVm,
                         focusId = entry.arguments?.getString("id"),
                         onPlay = playItem,
+                        onShare = shareItem,
                         resume = container.resume,
                         onContinue = { id, path, streaming ->
                             val screen = if (streaming) "stream" else "player"
@@ -401,7 +466,7 @@ fun TorAppRoot(
                             scope.launch {
                                 val ok = container.repository.exportToFolder(id)
                                 snackbarHostState.showSnackbar(
-                                    if (ok) "Exported to folder" else "Choose an export folder in Settings",
+                                    if (ok) str(R.string.exported_to_folder) else str(R.string.choose_an_export_folder_in_settings),
                                 )
                             }
                         },
@@ -409,7 +474,7 @@ fun TorAppRoot(
                             scope.launch {
                                 val ok = container.repository.exportToDownloads(id)
                                 snackbarHostState.showSnackbar(
-                                    if (ok) "Saved to Downloads/TorApp" else "Export failed",
+                                    if (ok) str(R.string.saved_to_downloads_torapp) else str(R.string.export_failed),
                                 )
                             }
                         },
@@ -427,7 +492,7 @@ fun TorAppRoot(
                             scope.launch {
                                 val ok = container.backupManager.export(uri, includeSecrets)
                                 snackbarHostState.showSnackbar(
-                                    if (ok) "Backup exported" else "Backup export failed",
+                                    if (ok) str(R.string.backup_exported) else str(R.string.backup_export_failed),
                                 )
                             }
                         },
@@ -435,14 +500,14 @@ fun TorAppRoot(
                             scope.launch {
                                 val ok = container.backupManager.import(uri)
                                 snackbarHostState.showSnackbar(
-                                    if (ok) "Backup restored; downloads are paused" else "Restore failed",
+                                    if (ok) str(R.string.backup_restored_downloads_are_paused) else str(R.string.restore_failed),
                                 )
                             }
                         },
                         onCleanupHistory = { days ->
                             scope.launch {
                                 val removed = container.repository.cleanupOldHistory(days)
-                                snackbarHostState.showSnackbar("Removed $removed old item(s)")
+                                snackbarHostState.showSnackbar(str(R.string.removed_old_item_s, removed))
                             }
                         },
                     )
@@ -498,7 +563,7 @@ fun TorAppRoot(
                                     navController.popBackStack()
                                 } else {
                                     snackbarHostState.showSnackbar(
-                                        "Select at least one file after metadata arrives",
+                                        str(R.string.select_at_least_one_file_after),
                                     )
                                 }
                             }
@@ -526,7 +591,7 @@ fun TorAppRoot(
                     PlayerScreen(
                         id = "",
                         directUrl = url,
-                        directTitle = title.ifBlank { "Debrid stream" },
+                        directTitle = title.ifBlank { str(R.string.debrid_stream) },
                         onBack = { navController.popBackStack() },
                         onOpenSettings = { navController.navigate("settings") },
                     )
@@ -569,23 +634,54 @@ fun TorAppRoot(
                     )
                 }
             }
+            }
+        }
+
+        sharing?.takeIf { showShare }?.let { session ->
+            AlertDialog(
+                onDismissRequest = { showShare = false },
+                title = { Text(str(R.string.sharing_on_your_network)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(session.name, style = MaterialTheme.typography.titleSmall)
+                        Text(str(R.string.on_another_device_on_the_same))
+                        SelectionContainer {
+                            Text(
+                                session.url,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Text(
+                            str(R.string.anyone_with_the_address_can_watch),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showShare = false }) { Text(str(R.string.keep_sharing)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        container.lanShare.stop()
+                        showShare = false
+                    }) { Text(str(R.string.stop_sharing)) }
+                },
+            )
         }
 
         if (!disclaimerAccepted) {
             AlertDialog(
                 onDismissRequest = {},
-                title = { Text("Before you start") },
+                title = { Text(str(R.string.before_you_start)) },
                 text = {
                     Text(
-                        "TorApp searches public torrent indexes and downloads through the " +
-                            "BitTorrent network. It does not host or index content itself. " +
-                            "Downloading copyrighted material may be illegal where you live — " +
-                            "you are responsible for what you download and share.",
+                        str(R.string.torapp_searches_public_torrent_indexes_and),
                     )
                 },
                 confirmButton = {
                     TextButton(onClick = { container.settings.acceptDisclaimer() }) {
-                        Text("I understand")
+                        Text(str(R.string.i_understand))
                     }
                 },
             )
@@ -598,20 +694,19 @@ fun TorAppRoot(
                     container.installer.reset()
                     updateInfo = null
                 },
-                title = { Text("Update available") },
+                title = { Text(str(R.string.update_available)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            "Installed ${info.currentVersion} → " +
-                                if (info.latestVersion.isNotBlank()) {
-                                    "latest ${info.latestVersion}"
-                                } else {
-                                    "new changes on main"
-                                },
+                            if (info.latestVersion.isNotBlank()) {
+                                str(R.string.installed_latest, info.currentVersion, info.latestVersion)
+                            } else {
+                                str(R.string.installed_new_changes_on_main, info.currentVersion)
+                            },
                         )
                         if (info.changelog.isNotEmpty()) {
                             Text(
-                                "Changelog",
+                                str(R.string.changelog),
                                 style = MaterialTheme.typography.titleSmall,
                             )
                             info.changelog.take(5).forEach { line ->
@@ -628,12 +723,12 @@ fun TorAppRoot(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 Text(
-                                    "Downloading ${installState.progress}%",
+                                    str(R.string.downloading_2, installState.progress),
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
                             is UpdateInstallState.Ready -> Text(
-                                "Downloaded and signature-verified. Tap Install.",
+                                str(R.string.downloaded_and_signature_verified_tap_install),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             is UpdateInstallState.Error -> Text(
@@ -649,11 +744,11 @@ fun TorAppRoot(
                     when (val installState = installerState) {
                         is UpdateInstallState.Ready -> TextButton(
                             onClick = { container.installer.install(installState) },
-                        ) { Text("Install") }
+                        ) { Text(str(R.string.install)) }
                         is UpdateInstallState.Downloading -> TextButton(
                             onClick = {},
                             enabled = false,
-                        ) { Text("Downloading…") }
+                        ) { Text(str(R.string.downloading_3)) }
                         else -> TextButton(
                             onClick = {
                                 if (info.apkUrl != null) {
@@ -669,7 +764,7 @@ fun TorAppRoot(
                                     }
                                 }
                             },
-                        ) { Text(if (info.apkUrl != null) "Download" else "Open release") }
+                        ) { Text(if (info.apkUrl != null) str(R.string.download) else str(R.string.open_release)) }
                     }
                 },
                 dismissButton = {
@@ -677,7 +772,7 @@ fun TorAppRoot(
                         container.settings.dismissUpdate(info.latestCommit)
                         container.installer.reset()
                         updateInfo = null
-                    }) { Text("Later") }
+                    }) { Text(str(R.string.later)) }
                 },
             )
         }

@@ -242,7 +242,9 @@ This needs no storage permission. A SAF/MediaStore export flow is the next stora
 
 - `minSdk 26`, `compileSdk`/`targetSdk 35`.
 - `POST_NOTIFICATIONS` is requested on Android 13+; the foreground service still runs if it is denied, but the notification may be hidden.
-- The service declares `foregroundServiceType="dataSync"`. Android 15 limits `dataSync` foreground services to roughly six hours per 24 hours; a production seeding client should add a user-visible “keep running” path or use a different service type where policy allows.
+- The download service uses the `specialUse` type on Android 14 and later, because `dataSync` services are limited to about six hours per 24. Streaming and sharing still use `dataSync`.
+- "Play on another device" serves one item over plain HTTP on the local network, behind a random code. It stops on request, after 30 idle minutes, or after 20 wrong codes.
+- The interface is translated into Spanish, French and Hindi (`res/values-*/strings.xml`). Text produced by `:core`, such as relative times and sort names, is still English.
 - The bundled `libtorrent4j.so` is libtorrent4j 2.1.0-35. It was built before Android's 16 KB page-size requirement; verify it loads on a 16 KB page-size Android 15+ device, or rebuild the native artifact.
 - PiP is enabled for the player (`supportsPictureInPicture`).
 - The app is distributed by sideload/F-Droid. Google Play would reject the curated piracy indexes; a Play-safe build would need a different source list.

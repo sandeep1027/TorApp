@@ -105,7 +105,38 @@ class StreamServer(
         }
     }
 
+    /** A parsed request line and headers. */
+    internal class Request(
+        val method: String,
+        val segments: List<String>,
+        val headers: Map<String, String>,
+    )
+
     private suspend fun handle(client: Socket, token: String) {
+        withRequest(client) { socket, request ->
+            val segments = request.segments
+            if (segments.size < 4 || segments[0] != "s" || segments[1] != token) {
+                sendError(socket, 404, "Not Found", "unknown stream")
+                return@withRequest
+            }
+            val id = segments[2]
+            if (!ID_RE.matches(id)) {
+                sendError(socket, 404, "Not Found", "bad id")
+                return@withRequest
+            }
+            val mediaKey = segments[3].toIntOrNull() ?: DownloadRepository.DEFAULT_MEDIA
+            serve(socket, request, id, mediaKey)
+        }
+    }
+
+    /**
+     * Read one GET or HEAD request from [client], within the connection limit,
+     * and hand it to [block]. The connection is closed afterwards.
+     */
+    internal suspend fun withRequest(
+        client: Socket,
+        block: suspend (Socket, Request) -> Unit,
+    ) {
         if (!gate.tryAcquire()) {
             runCatching { client.use { sendError(it, 503, "Service Unavailable", "busy") } }
             return
@@ -123,82 +154,60 @@ class StreamServer(
                     return
                 }
                 val headers = readHeaders(reader)
-                val path = parts[1].substringBefore('?')
-                val segments = path.split('/').filter { it.isNotEmpty() }
-                if (segments.size < 4 || segments[0] != "s" || segments[1] != token) {
-                    sendError(socket, 404, "Not Found", "unknown stream")
-                    return
-                }
-                val id = segments[2]
-                if (!ID_RE.matches(id)) {
-                    sendError(socket, 404, "Not Found", "bad id")
-                    return
-                }
-                val mediaIndex = segments[3].toIntOrNull() ?: DownloadRepository.DEFAULT_MEDIA
-                val initial = repository.streamEntry(id, mediaIndex)
-                if (initial == null) {
-                    sendError(socket, 404, "Not Found", "no playable file")
-                    return
-                }
-
-                if (method == "HEAD") {
-                    val total = initial.size
-                    val range = parseRange(headers["range"], total)
-                    val length = if (range != null) {
-                        (range.end - range.start + 1).coerceAtLeast(0)
-                    } else {
-                        total
-                    }
-                    sendHeaders(socket, initial, range, total, length, head = true)
-                    return
-                }
-
-                val total = initial.size
-                val range = parseRange(headers["range"], total)
-                if (range != null && (range.start >= total || range.end < range.start)) {
-                    sendError(socket, 416, "Range Not Satisfiable", "range outside file", total)
-                    return
-                }
-
-                val start = range?.start ?: 0L
-                val requestedEnd = (range?.end ?: (total - 1)).coerceAtMost(total - 1)
-                if (!initial.complete && initial.torrentFileIndex >= 0) {
-                    repository.prioritizeStream(id, initial.torrentFileIndex, start)
-                }
-                Log.d(
-                    TAG,
-                    "REQ $id media=$mediaIndex start=$start end=$requestedEnd " +
-                        "available=${initial.available}/${initial.size} complete=${initial.complete}",
-                )
-                active.incrementAndGet()
-                _activeStreams.value = active.get()
-                try {
-                    // Send headers before waiting for pieces. Players have their own
-                    // HTTP read timeouts; keep the connection open while the body
-                    // waits for the requested piece range.
-                    sendHeaders(
-                        socket,
-                        initial,
-                        range,
-                        total,
-                        requestedEnd - start + 1,
-                        head = false,
-                    )
-                    Log.d(
-                        TAG,
-                        "GET $id range=$start-$requestedEnd available=${initial.available}/${initial.size} " +
-                            "complete=${initial.complete}",
-                    )
-                    sendBody(socket, id, initial, start, requestedEnd)
-                } finally {
-                    active.decrementAndGet()
-                    _activeStreams.value = active.get()
-                }
+                val segments = parts[1].substringBefore('?').split('/').filter { it.isNotEmpty() }
+                block(socket, Request(method, segments, headers))
             }
         } catch (e: Exception) {
             Log.d(TAG, "stream request ended: ${e.message}")
         } finally {
             gate.release()
+        }
+    }
+
+    /** Answer a request for one media file, honouring a Range header. */
+    internal suspend fun serve(socket: Socket, request: Request, id: String, mediaKey: Int) {
+        val initial = repository.streamEntry(id, mediaKey)
+        if (initial == null) {
+            sendError(socket, 404, "Not Found", "no playable file")
+            return
+        }
+        val total = initial.size
+        val range = parseRange(request.headers["range"], total)
+
+        if (request.method == "HEAD") {
+            val length = if (range != null) {
+                (range.end - range.start + 1).coerceAtLeast(0)
+            } else {
+                total
+            }
+            sendHeaders(socket, initial, range, total, length, head = true)
+            return
+        }
+
+        if (range != null && (range.start >= total || range.end < range.start)) {
+            sendError(socket, 416, "Range Not Satisfiable", "range outside file", total)
+            return
+        }
+
+        val start = range?.start ?: 0L
+        val requestedEnd = (range?.end ?: (total - 1)).coerceAtMost(total - 1)
+        if (!initial.complete && initial.torrentFileIndex >= 0) {
+            repository.prioritizeStream(id, initial.torrentFileIndex, start)
+        }
+        Log.d(
+            TAG,
+            "GET $id media=$mediaKey range=$start-$requestedEnd " +
+                "available=${initial.available}/${initial.size} complete=${initial.complete}",
+        )
+        _activeStreams.value = active.incrementAndGet()
+        try {
+            // Send headers before waiting for pieces. Players have their own
+            // HTTP read timeouts; keep the connection open while the body
+            // waits for the requested piece range.
+            sendHeaders(socket, initial, range, total, requestedEnd - start + 1, head = false)
+            sendBody(socket, id, initial, start, requestedEnd)
+        } finally {
+            _activeStreams.value = active.decrementAndGet()
         }
     }
 
@@ -280,7 +289,7 @@ class StreamServer(
         }
     }
 
-    private fun sendError(
+    internal fun sendError(
         socket: Socket,
         status: Int,
         reason: String,

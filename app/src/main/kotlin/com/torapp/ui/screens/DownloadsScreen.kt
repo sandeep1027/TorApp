@@ -1,5 +1,7 @@
 package com.torapp.ui.screens
 
+import com.torapp.R
+import com.torapp.i18n.str
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Close
@@ -70,6 +73,7 @@ import com.torapp.data.DownloadStatus
 import com.torapp.data.isMediaFile
 import com.torapp.ui.DownloadsViewModel
 import com.torapp.ui.components.EmptyState
+import com.torapp.ui.components.focusOutline
 import com.torapp.ui.components.PageHeader
 import com.torapp.ui.components.SourceTag
 import com.torapp.ui.components.StatPill
@@ -93,6 +97,7 @@ fun DownloadsScreen(
     onStream: (String, String?) -> Unit,
     onDetails: (String) -> Unit,
     onSelectFiles: (String) -> Unit,
+    onShare: (String) -> Unit,
 ) {
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     var scheduleFor by remember { mutableStateOf<DownloadRecord?>(null) }
@@ -112,23 +117,25 @@ fun DownloadsScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         PageHeader(
-            title = "Downloads",
+            title = str(R.string.downloads),
             subtitle = when {
-                active.isNotEmpty() -> "${active.size} active" +
-                    formatBytesPerSec(speed).takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
-                seeding > 0 -> "$seeding seeding"
-                downloads.isNotEmpty() -> "${downloads.size} in the list, nothing running"
-                else -> "Nothing downloading"
+                active.isNotEmpty() -> listOfNotNull(
+                    str(R.string.active, active.size),
+                    formatBytesPerSec(speed).takeIf { it.isNotEmpty() },
+                ).joinToString(" · ")
+                seeding > 0 -> str(R.string.seeding, seeding)
+                downloads.isNotEmpty() -> str(R.string.in_the_list_nothing_running, downloads.size)
+                else -> str(R.string.nothing_downloading)
             },
             actions = {
                 if (canPauseAll) {
                     IconButton(onClick = viewModel::pauseAll) {
-                        Icon(Icons.Rounded.PauseCircle, contentDescription = "Pause all")
+                        Icon(Icons.Rounded.PauseCircle, contentDescription = str(R.string.pause_all))
                     }
                 }
                 if (canResumeAll) {
                     IconButton(onClick = viewModel::resumeAll) {
-                        Icon(Icons.Rounded.PlayCircle, contentDescription = "Resume all")
+                        Icon(Icons.Rounded.PlayCircle, contentDescription = str(R.string.resume_all))
                     }
                 }
             },
@@ -137,9 +144,8 @@ fun DownloadsScreen(
         if (downloads.isEmpty()) {
             EmptyState(
                 icon = Icons.Rounded.Download,
-                title = "No downloads yet",
-                body = "Find something on the Search tab and tap the download button. " +
-                    "Your downloads run on device and keep going in the background.",
+                title = str(R.string.no_downloads_yet),
+                body = str(R.string.find_something_on_the_search_tab),
             )
         } else {
             LazyColumn(
@@ -167,6 +173,7 @@ fun DownloadsScreen(
                         onMoveDown = { viewModel.moveDown(record.id) },
                         onSchedule = { scheduleFor = record },
                         onStopSeeding = { viewModel.stopSeeding(record.id) },
+                        onShare = { onShare(record.id) },
                     )
                 }
             }
@@ -220,7 +227,7 @@ private fun RemoveDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Remove download?") },
+        title = { Text(str(R.string.remove_download)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(cleanText(record.name), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -234,9 +241,9 @@ private fun RemoveDialog(
                     Checkbox(checked = deleteFiles, onCheckedChange = null)
                     Text(
                         if (record.status == DownloadStatus.SEEDING) {
-                            "Also delete the files and the library entry"
+                            str(R.string.also_delete_the_files_and_the)
                         } else {
-                            "Also delete downloaded files"
+                            str(R.string.also_delete_downloaded_files)
                         },
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -244,10 +251,10 @@ private fun RemoveDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onRemove(deleteFiles) }) { Text("Remove") }
+            TextButton(onClick = { onRemove(deleteFiles) }) { Text(str(R.string.remove)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(str(R.string.cancel)) }
         },
     )
 }
@@ -265,7 +272,7 @@ private fun FilePickerDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Choose what to play") },
+        title = { Text(str(R.string.choose_what_to_play)) },
         text = {
             LazyColumn {
                 items(choices, key = { it.key }) { choice ->
@@ -291,7 +298,7 @@ private fun FilePickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(str(R.string.cancel)) }
         },
     )
 }
@@ -305,7 +312,7 @@ private fun ScheduleDialog(
     val now = System.currentTimeMillis()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Schedule download") },
+        title = { Text(str(R.string.schedule_download)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -316,26 +323,26 @@ private fun ScheduleDialog(
                 )
                 record.scheduledAt?.let {
                     Text(
-                        text = "Current: ${formatClock(it)}",
+                        text = str(R.string.current, formatClock(it)),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                listOf(15 to "15 min", 60 to "1 hour", 180 to "3 hours", 1440 to "1 day")
+                listOf(15 to str(R.string.in_15_minutes), 60 to str(R.string.in_1_hour), 180 to str(R.string.in_3_hours), 1440 to str(R.string.in_1_day))
                     .forEach { (minutes, label) ->
                         TextButton(
                             onClick = { onSchedule(now + minutes * 60_000L) },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("In $label") }
+                        ) { Text(label) }
                     }
                 TextButton(
                     onClick = { onSchedule(null) },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Start now / clear schedule") }
+                ) { Text(str(R.string.start_now_clear_schedule)) }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(str(R.string.cancel)) }
         },
     )
 }
@@ -354,6 +361,7 @@ private fun DownloadCard(
     onMoveDown: () -> Unit,
     onSchedule: () -> Unit,
     onStopSeeding: () -> Unit,
+    onShare: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val statusColor = when (record.status) {
@@ -365,15 +373,17 @@ private fun DownloadCard(
         DownloadStatus.SEEDING -> Good
     }
     val statusText = when (record.status) {
-        DownloadStatus.DOWNLOADING -> "Downloading"
-        DownloadStatus.QUEUED -> record.scheduledAt?.let { "Scheduled ${formatClock(it)}" } ?: "Queued"
-        DownloadStatus.PAUSED -> "Paused"
-        DownloadStatus.FAILED -> "Failed"
-        DownloadStatus.SELECTING -> "Select files"
-        DownloadStatus.SEEDING -> "Seeding"
+        DownloadStatus.DOWNLOADING -> str(R.string.downloading_4)
+        DownloadStatus.QUEUED -> record.scheduledAt?.let { str(R.string.scheduled_2, formatClock(it)) } ?: str(R.string.queued_2)
+        DownloadStatus.PAUSED -> str(R.string.paused)
+        DownloadStatus.FAILED -> str(R.string.failed)
+        DownloadStatus.SELECTING -> str(R.string.select_files)
+        DownloadStatus.SEEDING -> str(R.string.seeding_2)
     }
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusOutline(MaterialTheme.shapes.large),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = MaterialTheme.shapes.large,
     ) {
@@ -424,19 +434,19 @@ private fun DownloadCard(
                 }
                 when (record.status) {
                     DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> IconButton(onClick = onPause) {
-                        Icon(Icons.Rounded.Pause, contentDescription = "Pause")
+                        Icon(Icons.Rounded.Pause, contentDescription = str(R.string.pause))
                     }
                     DownloadStatus.PAUSED -> IconButton(onClick = onResume) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume")
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = str(R.string.resume))
                     }
                     DownloadStatus.FAILED -> IconButton(onClick = onRetry) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Retry")
+                        Icon(Icons.Rounded.Refresh, contentDescription = str(R.string.retry))
                     }
                     DownloadStatus.SELECTING -> IconButton(onClick = onSelectFiles) {
-                        Icon(Icons.Rounded.Checklist, contentDescription = "Select files")
+                        Icon(Icons.Rounded.Checklist, contentDescription = str(R.string.select_files))
                     }
                     DownloadStatus.SEEDING -> IconButton(onClick = onStopSeeding) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Stop seeding")
+                        Icon(Icons.Rounded.Close, contentDescription = str(R.string.stop_seeding))
                     }
                 }
                 val canStream = record.kind == DownloadKind.TORRENT &&
@@ -446,22 +456,22 @@ private fun DownloadCard(
                     record.filePaths.any { isMediaFile(it) }
                 if (canStream) {
                     IconButton(onClick = onStream) {
-                        Icon(Icons.Rounded.PlayCircle, contentDescription = "Stream")
+                        Icon(Icons.Rounded.PlayCircle, contentDescription = str(R.string.stream_2))
                     }
                 }
                 Box {
                     IconButton(onClick = { menu = true }) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = "More")
+                        Icon(Icons.Rounded.MoreVert, contentDescription = str(R.string.more))
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         if (record.status == DownloadStatus.QUEUED) {
                             DropdownMenuItem(
-                                text = { Text("Move up") },
+                                text = { Text(str(R.string.move_up)) },
                                 leadingIcon = { Icon(Icons.Rounded.KeyboardArrowUp, null) },
                                 onClick = { menu = false; onMoveUp() },
                             )
                             DropdownMenuItem(
-                                text = { Text("Move down") },
+                                text = { Text(str(R.string.move_down)) },
                                 leadingIcon = { Icon(Icons.Rounded.KeyboardArrowDown, null) },
                                 onClick = { menu = false; onMoveDown() },
                             )
@@ -470,20 +480,27 @@ private fun DownloadCard(
                             record.status != DownloadStatus.SELECTING
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Schedule") },
+                                text = { Text(str(R.string.schedule)) },
                                 leadingIcon = { Icon(Icons.Rounded.Schedule, null) },
                                 onClick = { menu = false; onSchedule() },
                             )
                         }
+                        if (canStream) {
+                            DropdownMenuItem(
+                                text = { Text(str(R.string.play_on_another_device)) },
+                                leadingIcon = { Icon(Icons.Rounded.Cast, null) },
+                                onClick = { menu = false; onShare() },
+                            )
+                        }
                         if (record.kind == DownloadKind.TORRENT) {
                             DropdownMenuItem(
-                                text = { Text("Torrent details") },
+                                text = { Text(str(R.string.torrent_details)) },
                                 leadingIcon = { Icon(Icons.Rounded.Info, null) },
                                 onClick = { menu = false; onDetails() },
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text("Remove") },
+                            text = { Text(str(R.string.remove)) },
                             leadingIcon = { Icon(Icons.Rounded.Close, null) },
                             onClick = { menu = false; onCancel() },
                         )
@@ -507,7 +524,7 @@ private fun DownloadCard(
 
             if (record.status == DownloadStatus.FAILED) {
                 Text(
-                    text = record.error ?: "The download stopped.",
+                    text = record.error ?: str(R.string.the_download_stopped),
                     style = MaterialTheme.typography.bodySmall,
                     color = Bad,
                 )
@@ -534,8 +551,8 @@ private fun DownloadCard(
                         }
                     } else if (record.status == DownloadStatus.QUEUED) {
                         Text(
-                            text = record.scheduledAt?.let { "Scheduled ${formatClock(it)}" }
-                                ?: "Waiting for a download slot",
+                            text = record.scheduledAt?.let { str(R.string.scheduled_2, formatClock(it)) }
+                                ?: str(R.string.waiting_for_a_download_slot),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -549,7 +566,7 @@ private fun DownloadCard(
                             append(" of ")
                             append(formatBytes(record.totalBytes))
                         } else {
-                            append("Size unknown")
+                            append(str(R.string.size_unknown))
                         }
                         val sourceId = SourceId.fromKey(record.source.orEmpty())
                         if (sourceId != null) {

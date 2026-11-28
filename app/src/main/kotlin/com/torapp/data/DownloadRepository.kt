@@ -1,5 +1,7 @@
 package com.torapp.data
 
+import com.torapp.R
+import com.torapp.i18n.str
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -159,7 +161,7 @@ class DownloadRepository(
         schedulePersist()
         if (atMillis == null || atMillis <= System.currentTimeMillis()) promote()
         _notices.tryEmit(
-            if (atMillis == null) "Starting ${record.name}" else "Scheduled: ${record.name}",
+            if (atMillis == null) str(R.string.starting, record.name) else str(R.string.scheduled, record.name),
         )
     }
 
@@ -187,7 +189,7 @@ class DownloadRepository(
         _downloads.update { list -> list.filterNot { it.id == id } }
         ensureService()
         schedulePersist()
-        _notices.tryEmit("Stopped seeding: ${record.name}")
+        _notices.tryEmit(str(R.string.stopped_seeding, record.name))
     }
 
     fun pauseAll() {
@@ -257,7 +259,7 @@ class DownloadRepository(
             }
             ensureService()
             schedulePersist()
-            _notices.tryEmit(reason)
+            _notices.tryEmit(TransferPolicy.display(reason))
             return
         }
 
@@ -378,7 +380,7 @@ class DownloadRepository(
         ensureService()
         ensureTicker()
         schedulePersist()
-        _notices.tryEmit("Downloading ${selectedIndices.size} selected file(s)")
+        _notices.tryEmit(str(R.string.downloading_selected_file_s, selectedIndices.size))
         return true
     }
 
@@ -416,7 +418,7 @@ class DownloadRepository(
             true
         }.getOrElse {
             temp.delete()
-            _notices.tryEmit("Could not read .torrent file")
+            _notices.tryEmit(str(R.string.could_not_read_torrent_file))
             false
         }
     }
@@ -432,7 +434,7 @@ class DownloadRepository(
     ) {
         val id = "debrid-${provider.name.lowercase()}-${resolution.torrentId}-${resolution.file.id}"
         if (_downloads.value.any { it.id == id } || _history.value.any { it.id == id }) {
-            _notices.tryEmit("Already added: ${resolution.file.name}")
+            _notices.tryEmit(str(R.string.already_added, resolution.file.name))
             return
         }
         val dir = settings.ensureDownloadDir()
@@ -457,7 +459,7 @@ class DownloadRepository(
         startDirect(record, target)
         ensureService()
         schedulePersist()
-        _notices.tryEmit("Debrid download: ${record.name}")
+        _notices.tryEmit(str(R.string.debrid_download, record.name))
     }
 
     fun add(
@@ -472,7 +474,7 @@ class DownloadRepository(
         val existing = _downloads.value.firstOrNull { it.id == id }
         if (existing != null) {
             if (existing.status == DownloadStatus.FAILED) retry(id)
-            else _notices.tryEmit("Already in downloads")
+            else _notices.tryEmit(str(R.string.already_in_downloads))
             return
         }
         val dir = settings.ensureDownloadDir().absolutePath
@@ -499,9 +501,9 @@ class DownloadRepository(
         ensureService()
         ensureTicker()
         if (selecting) {
-            _notices.tryEmit("Fetching metadata: $name")
+            _notices.tryEmit(str(R.string.fetching_metadata, name))
         } else {
-            _notices.tryEmit("Added: $name")
+            _notices.tryEmit(str(R.string.added, name))
         }
     }
 
@@ -610,7 +612,7 @@ class DownloadRepository(
                 updateRecord(id) {
                     it.copy(status = DownloadStatus.DOWNLOADING, error = null, speed = 0, etaSeconds = null)
                 }
-                _notices.tryEmit("Refreshing debrid link…")
+                _notices.tryEmit(str(R.string.refreshing_debrid_link))
                 ensureService()
                 scope.launch(Dispatchers.IO) {
                     val resolution = runCatching {
@@ -625,7 +627,7 @@ class DownloadRepository(
                         updateRecord(id) {
                             it.copy(
                                 status = DownloadStatus.FAILED,
-                                error = "Could not refresh the debrid link.",
+                                error = str(R.string.could_not_refresh_the_debrid_link),
                                 speed = 0,
                             )
                         }
@@ -1103,7 +1105,7 @@ class DownloadRepository(
                 val timeReached = settings.current.seedTimeLimitMinutes > 0 &&
                     minutes >= settings.current.seedTimeLimitMinutes
                 if (ratioReached || timeReached) {
-                    _notices.tryEmit("Seeding limit reached: ${detail.name}")
+                    _notices.tryEmit(str(R.string.seeding_limit_reached, detail.name))
                     stopSeeding(id)
                     break
                 }
@@ -1227,7 +1229,7 @@ class DownloadRepository(
         }
         if (record.directUrl.isBlank()) {
             updateRecord(record.id) {
-                it.copy(status = DownloadStatus.FAILED, error = "The debrid link is empty.")
+                it.copy(status = DownloadStatus.FAILED, error = str(R.string.the_debrid_link_is_empty))
             }
             return
         }
@@ -1247,7 +1249,7 @@ class DownloadRepository(
             currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
             call.execute().use { response ->
                 if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-                val body = response.body ?: throw IOException("Empty response")
+                val body = response.body ?: throw IOException(str(R.string.empty_response))
                 val append = existing > 0 && response.code == 206
                 if (existing > 0 && !append) target.delete()
                 val startBytes = if (append) existing else 0L
@@ -1283,7 +1285,7 @@ class DownloadRepository(
                     }
                 }
                 if (total > 0 && done < total) {
-                    throw IOException("Download ended early ($done of $total bytes)")
+                    throw IOException(str(R.string.download_ended_early_of_bytes, done, total))
                 }
             }
             completeDirect(record, target)
@@ -1294,12 +1296,12 @@ class DownloadRepository(
                 updateRecord(record.id) {
                     it.copy(
                         status = DownloadStatus.FAILED,
-                        error = e.message ?: "Download failed",
+                        error = e.message ?: str(R.string.download_failed),
                         speed = 0,
                         etaSeconds = null,
                     )
                 }
-                _notices.tryEmit("Debrid download failed: ${e.message ?: "unknown error"}")
+                _notices.tryEmit(str(R.string.debrid_download_failed, e.message ?: "unknown error"))
             }
         } finally {
             directJobs.remove(record.id)
@@ -1352,7 +1354,7 @@ class DownloadRepository(
         _downloads.update { list -> list.filterNot { it.id == record.id } }
         scope.launch { stateStore.saveHistory(_history.value) }
         schedulePersist()
-        _notices.tryEmit("Downloaded: ${record.name}")
+        _notices.tryEmit(str(R.string.downloaded, record.name))
         NotificationHelper.notifyComplete(context, record.name, record.id)
         promote()
         ensureService()
@@ -1535,7 +1537,7 @@ class DownloadRepository(
                 }
                 scope.launch { stateStore.saveHistory(_history.value) }
                 schedulePersist()
-                _notices.tryEmit("Downloaded: ${record.name}")
+                _notices.tryEmit(str(R.string.downloaded, record.name))
                 NotificationHelper.notifyComplete(context, record.name, record.id)
                 promote()
                 if (activeCount() == 0 && _downloads.value.none { it.status == DownloadStatus.QUEUED }) {
@@ -1553,7 +1555,7 @@ class DownloadRepository(
                         etaSeconds = null,
                     )
                 }
-                _notices.tryEmit("Download failed: ${event.message}")
+                _notices.tryEmit(str(R.string.download_failed_2, event.message))
                 promote()
             }
             is TorrentEvent.State -> Unit

@@ -1,5 +1,7 @@
 package com.torapp.ui.components
 
+import com.torapp.R
+import com.torapp.i18n.str
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.LruCache
@@ -44,6 +46,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+// TMDB asks for this exact sentence, so it is not translated.
 const val TMDB_NOTICE = "This product uses the TMDB API but is not endorsed or certified by TMDB."
 
 private const val IMAGE_HOST = "https://image.tmdb.org/"
@@ -128,7 +131,7 @@ fun MediaInfoPanel(info: MediaInfo, modifier: Modifier = Modifier) {
                 Text(info.title, style = MaterialTheme.typography.titleMedium)
                 val facts = listOfNotNull(
                     info.year.takeIf { it.isNotBlank() },
-                    info.rating.takeIf { it > 0 }?.let { "Rating %.1f / 10".format(it) },
+                    info.rating.takeIf { it > 0 }?.let { str(R.string.rating_10, "%.1f".format(it)) },
                 ).joinToString(" · ")
                 Text(
                     facts,
@@ -153,6 +156,6 @@ fun MediaInfoDialog(info: MediaInfo, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         text = { MediaInfoPanel(info, Modifier.verticalScroll(rememberScrollState())) },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(str(R.string.close)) } },
     )
 }

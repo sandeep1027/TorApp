@@ -1,5 +1,6 @@
 package com.torapp.service
 
+import com.torapp.i18n.str
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
@@ -24,10 +25,10 @@ object NotificationHelper {
         if (Build.VERSION.SDK_INT < 26) return
         val channel = NotificationChannel(
             EVENTS_CHANNEL,
-            "TorApp events",
+            str(R.string.torapp_events),
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "Completed downloads, watchlist matches and playback"
+            description = str(R.string.completed_downloads_watchlist_matches_and_playback)
         }
         context.getSystemService(NotificationManager::class.java)
             .createNotificationChannel(channel)
@@ -38,10 +39,10 @@ object NotificationHelper {
         notify(
             context,
             id.hashCode(),
-            "Download complete",
+            str(R.string.download_complete),
             name,
             route = "library/item/$id",
-            actionLabel = "Play",
+            actionLabel = str(R.string.play),
             actionRoute = "player/$id",
         )
     }
@@ -51,8 +52,8 @@ object NotificationHelper {
         notify(
             context,
             ruleName.hashCode(),
-            "Watchlist match",
-            "$count new download(s) from $ruleName",
+            str(R.string.watchlist_match),
+            str(R.string.new_downloads_from, ruleName, count),
             route = "downloads",
         )
     }

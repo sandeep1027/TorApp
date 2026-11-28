@@ -1,5 +1,7 @@
 package com.torapp.data
 
+import com.torapp.R
+import com.torapp.i18n.str
 import android.content.Context
 import com.torapp.core.model.SearchCategory
 import com.torapp.core.net.HttpFetcher
@@ -151,9 +153,9 @@ class WatchManager(
      */
     fun follow(releaseName: String): String {
         val release = parseReleaseName(releaseName)
-        val episode = release.episode ?: return "That release is not a single episode"
+        val episode = release.episode ?: return str(R.string.that_release_is_not_a_single)
         if (_rules.value.any { it.seriesKey == release.key }) {
-            return "Already following ${release.title}"
+            return str(R.string.already_following, release.title)
         }
         save(
             WatchRule(
@@ -165,7 +167,7 @@ class WatchManager(
                 afterEpisode = episodeOrder(release.season, episode),
             ),
         )
-        return "Following ${release.title}: new episodes after " +
+        return str(R.string.following_new_episodes_after, release.title) +
             episodeLabel(release.season, episode)
     }
 

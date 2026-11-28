@@ -1,5 +1,7 @@
 package com.torapp.ui.screens
 
+import com.torapp.R
+import com.torapp.i18n.str
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -63,6 +65,7 @@ import com.torapp.core.media.groupShows
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Cast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -86,6 +89,7 @@ import com.torapp.data.HistoryRecord
 import com.torapp.data.resolveMediaFiles
 import com.torapp.ui.DownloadsViewModel
 import com.torapp.ui.components.EmptyState
+import com.torapp.ui.components.focusOutline
 import com.torapp.ui.components.PageHeader
 import com.torapp.ui.components.SourceTag
 import com.torapp.ui.components.StatPill
@@ -105,6 +109,8 @@ fun LibraryScreen(
     onExportFolder: (String) -> Unit,
     onExportDownloads: (String) -> Unit,
     resume: ResumeStore,
+    /** Offer an item's videos to other devices on the network. */
+    onShare: (String) -> Unit,
     /** (item id, file path, whether the item is still downloading) */
     onContinue: (String, String, Boolean) -> Unit,
     focusId: String? = null,
@@ -175,15 +181,15 @@ fun LibraryScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         PageHeader(
-            title = "Library",
-            subtitle = if (history.isEmpty()) "Finished downloads live here" else "${history.size} finished",
+            title = str(R.string.library),
+            subtitle = if (history.isEmpty()) str(R.string.finished_downloads_live_here) else str(R.string.finished_count, history.size),
         )
 
         if (history.isEmpty() && !showContinue) {
             EmptyState(
                 icon = Icons.Rounded.VideoLibrary,
-                title = "Your library is empty",
-                body = "When a download finishes it lands here, ready to play with the built-in player.",
+                title = str(R.string.your_library_is_empty),
+                body = str(R.string.when_a_download_finishes_it_lands),
             )
         } else {
             LazyColumn(
@@ -198,12 +204,12 @@ fun LibraryScreen(
                             OutlinedTextField(
                                 value = query,
                                 onValueChange = { query = it },
-                                placeholder = { Text("Search library") },
+                                placeholder = { Text(str(R.string.search_library)) },
                                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                                 trailingIcon = {
                                     if (query.isNotEmpty()) {
                                         IconButton(onClick = { query = "" }) {
-                                            Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                                            Icon(Icons.Rounded.Close, contentDescription = str(R.string.clear))
                                         }
                                     }
                                 },
@@ -218,7 +224,7 @@ fun LibraryScreen(
                                 FilterChip(
                                     selected = byShow,
                                     onClick = { byShow = !byShow },
-                                    label = { Text("By show") },
+                                    label = { Text(str(R.string.by_show)) },
                                 )
                                 LibrarySort.entries.forEach { option ->
                                     FilterChip(
@@ -249,7 +255,7 @@ fun LibraryScreen(
                 if (listed.isEmpty() && shows.isEmpty() && history.isNotEmpty()) {
                     item(key = "no-matches") {
                         Text(
-                            "Nothing in the library matches \"$query\".",
+                            str(R.string.nothing_in_the_library_matches, query),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -262,20 +268,21 @@ fun LibraryScreen(
                         highlight = record.id == focusId,
                         onPlay = {
                             if (resolveMediaFiles(record).isEmpty()) {
-                                onNotice("No playable media in this torrent")
+                                onNotice(str(R.string.no_playable_media_in_this_torrent))
                             } else {
                                 onPlay(record.id)
                             }
                         },
                         onCopy = {
                             copyText(context, record.magnet)
-                            onNotice("Magnet copied")
+                            onNotice(str(R.string.magnet_copied))
                         },
                         onStream = { onStream(record.id) },
                         onDetails = { onDetails(record.id) },
                         onExportFolder = { onExportFolder(record.id) },
                         onExportDownloads = { onExportDownloads(record.id) },
                         onShare = { shareText(context, record.magnet) },
+                        onShareNetwork = { onShare(record.id) },
                         onDelete = {
                             pendingDelete = record
                             deleteFiles = false
@@ -289,7 +296,7 @@ fun LibraryScreen(
     pendingDelete?.let { record ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("Remove from library?") },
+            title = { Text(str(R.string.remove_from_library)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(cleanText(record.name))
@@ -301,9 +308,9 @@ fun LibraryScreen(
                     ) {
                         Checkbox(checked = deleteFiles, onCheckedChange = { deleteFiles = it })
                         Column {
-                            Text("Delete files from disk", style = MaterialTheme.typography.bodyMedium)
+                            Text(str(R.string.delete_files_from_disk), style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "This also stops seeding this torrent.",
+                                str(R.string.this_also_stops_seeding_this_torrent),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -316,12 +323,12 @@ fun LibraryScreen(
                     onClick = {
                         viewModel.removeHistory(record.id, deleteFiles)
                         pendingDelete = null
-                        onNotice("Removed from library")
+                        onNotice(str(R.string.removed_from_library))
                     },
-                ) { Text("Remove") }
+                ) { Text(str(R.string.remove)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingDelete = null }) { Text(str(R.string.cancel)) }
             },
         )
     }
@@ -339,6 +346,7 @@ private fun LibraryCard(
     onExportFolder: () -> Unit,
     onExportDownloads: () -> Unit,
     onShare: () -> Unit,
+    onShareNetwork: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val media = remember(record) { resolveMediaFiles(record) }
@@ -346,7 +354,9 @@ private fun LibraryCard(
     var about by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusOutline(MaterialTheme.shapes.large),
         colors = CardDefaults.cardColors(
             containerColor = if (highlight) {
                 MaterialTheme.colorScheme.primaryContainer
@@ -376,7 +386,7 @@ private fun LibraryCard(
                 if (media.isNotEmpty()) {
                     Icon(
                         Icons.Rounded.PlayCircle,
-                        contentDescription = "Play",
+                        contentDescription = str(R.string.play),
                         tint = Color.White,
                         modifier = Modifier.size(28.dp),
                     )
@@ -403,7 +413,7 @@ private fun LibraryCard(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    StatPill(Icons.AutoMirrored.Rounded.InsertDriveFile, "${media.size} playable")
+                    StatPill(Icons.AutoMirrored.Rounded.InsertDriveFile, str(R.string.playable, media.size))
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -414,7 +424,7 @@ private fun LibraryCard(
                             append(formatBytes(record.sizeBytes))
                         }
                         if (media.isEmpty()) {
-                            append(" · no playable file")
+                            append(" · "); append(str(R.string.no_playable_file))
                         }
                     },
                     style = MaterialTheme.typography.labelSmall,
@@ -423,11 +433,11 @@ private fun LibraryCard(
             }
             Box {
                 IconButton(onClick = { menu = true }) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = "More")
+                    Icon(Icons.Rounded.MoreVert, contentDescription = str(R.string.more))
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
-                        text = { Text(if (media.isEmpty()) "No playable file" else "Play") },
+                        text = { Text(if (media.isEmpty()) str(R.string.no_playable_file) else str(R.string.play)) },
                         leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
                         enabled = media.isNotEmpty(),
                         onClick = {
@@ -437,7 +447,7 @@ private fun LibraryCard(
                     )
                     if (info != null) {
                         DropdownMenuItem(
-                            text = { Text("About this title") },
+                            text = { Text(str(R.string.about_this_title)) },
                             leadingIcon = { Icon(Icons.Rounded.Movie, null) },
                             onClick = {
                                 menu = false
@@ -446,7 +456,7 @@ private fun LibraryCard(
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text("Stream to player") },
+                        text = { Text(str(R.string.stream_to_player)) },
                         leadingIcon = { Icon(Icons.Rounded.PlayCircle, null) },
                         enabled = media.isNotEmpty(),
                         onClick = {
@@ -456,7 +466,7 @@ private fun LibraryCard(
                     )
                     if (record.provider == null) {
                         DropdownMenuItem(
-                            text = { Text("Torrent details") },
+                            text = { Text(str(R.string.torrent_details)) },
                             leadingIcon = { Icon(Icons.Rounded.Info, null) },
                             onClick = {
                                 menu = false
@@ -465,7 +475,16 @@ private fun LibraryCard(
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text("Export to folder") },
+                        text = { Text(str(R.string.play_on_another_device)) },
+                        leadingIcon = { Icon(Icons.Rounded.Cast, null) },
+                        enabled = media.isNotEmpty(),
+                        onClick = {
+                            menu = false
+                            onShareNetwork()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(str(R.string.export_to_folder)) },
                         leadingIcon = { Icon(Icons.Rounded.Folder, null) },
                         enabled = media.isNotEmpty(),
                         onClick = {
@@ -474,7 +493,7 @@ private fun LibraryCard(
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Export to Downloads") },
+                        text = { Text(str(R.string.export_to_downloads)) },
                         leadingIcon = { Icon(Icons.Rounded.Download, null) },
                         enabled = media.isNotEmpty(),
                         onClick = {
@@ -483,7 +502,7 @@ private fun LibraryCard(
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Copy magnet") },
+                        text = { Text(str(R.string.copy_magnet)) },
                         leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
                         onClick = {
                             menu = false
@@ -491,7 +510,7 @@ private fun LibraryCard(
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Share magnet") },
+                        text = { Text(str(R.string.share_magnet)) },
                         leadingIcon = { Icon(Icons.Rounded.Share, null) },
                         onClick = {
                             menu = false
@@ -499,7 +518,7 @@ private fun LibraryCard(
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Remove…") },
+                        text = { Text(str(R.string.remove_2)) },
                         leadingIcon = { Icon(Icons.Rounded.Delete, null) },
                         onClick = {
                             menu = false
@@ -515,10 +534,17 @@ private fun LibraryCard(
     }
 }
 
-private enum class LibrarySort(val label: String) {
-    NEWEST("Newest"),
-    NAME("Name"),
-    SIZE("Size"),
+private enum class LibrarySort {
+    NEWEST,
+    NAME,
+    SIZE;
+
+    val label: String
+        get() = when (this) {
+            NEWEST -> str(R.string.newest)
+            NAME -> str(R.string.name)
+            SIZE -> str(R.string.size)
+        }
 }
 
 @Composable
@@ -529,7 +555,7 @@ private fun ContinueRow(
     onContinue: (String, String, Boolean) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Continue watching", style = MaterialTheme.typography.titleMedium)
+        Text(str(R.string.continue_watching), style = MaterialTheme.typography.titleMedium)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(entries, key = { "${it.id}|${it.path}" }) { entry ->
                 // Streamed while the item is still in the queue and unfinished.
@@ -539,6 +565,7 @@ private fun ContinueRow(
                 Column(
                     modifier = Modifier
                         .width(168.dp)
+                        .focusOutline(RoundedCornerShape(10.dp))
                         .clickable { onContinue(entry.id, entry.path, streaming) },
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -574,5 +601,5 @@ private fun shareText(context: Context, text: String) {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, text)
     }
-    context.startActivity(Intent.createChooser(send, "Share magnet"))
+    context.startActivity(Intent.createChooser(send, str(R.string.share_magnet)))
 }

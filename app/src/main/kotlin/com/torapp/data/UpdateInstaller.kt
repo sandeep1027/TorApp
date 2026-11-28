@@ -1,5 +1,7 @@
 package com.torapp.data
 
+import com.torapp.R
+import com.torapp.i18n.str
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -47,7 +49,7 @@ class UpdateInstaller(private val context: Context) {
     fun download(info: UpdateInfo) {
         val url = info.apkUrl
         if (url.isNullOrBlank()) {
-            _state.value = UpdateInstallState.Error("No APK asset is attached to this release.")
+            _state.value = UpdateInstallState.Error(str(R.string.no_apk_asset_is_attached_to))
             return
         }
         job?.cancel()
@@ -67,7 +69,7 @@ class UpdateInstaller(private val context: Context) {
                         throw IllegalStateException("HTTP ${response.code}")
                     }
                     val body = response.body
-                        ?: throw IllegalStateException("Empty download response")
+                        ?: throw IllegalStateException(str(R.string.empty_download_response))
                     val length = body.contentLength()
                     body.byteStream().use { input ->
                         temp.outputStream().use { output ->
@@ -93,10 +95,10 @@ class UpdateInstaller(private val context: Context) {
                 }
                 val expected = info.apkSha256
                 if (!expected.isNullOrBlank() && !sha256(temp).equals(expected, true)) {
-                    throw IllegalStateException("Downloaded APK checksum does not match the release.")
+                    throw IllegalStateException(str(R.string.downloaded_apk_checksum_does_not_match))
                 }
                 if (!signatureMatches(temp)) {
-                    throw IllegalStateException("APK is not signed with TorApp's installed release key.")
+                    throw IllegalStateException(str(R.string.apk_is_not_signed_with_torapp))
                 }
                 if (target.exists()) target.delete()
                 if (!temp.renameTo(target)) {
@@ -108,7 +110,7 @@ class UpdateInstaller(private val context: Context) {
                 throw e
             } catch (e: Exception) {
                 temp.delete()
-                _state.value = UpdateInstallState.Error(e.message ?: "Update download failed")
+                _state.value = UpdateInstallState.Error(e.message ?: str(R.string.update_download_failed))
             }
         }
     }
@@ -126,7 +128,7 @@ class UpdateInstaller(private val context: Context) {
                 )
             }
             _state.value = UpdateInstallState.Error(
-                "Allow installs from TorApp, then tap Install again.",
+                str(R.string.allow_installs_from_torapp_then_tap),
             )
             return
         }
@@ -142,7 +144,7 @@ class UpdateInstaller(private val context: Context) {
         runCatching { context.startActivity(intent) }
             .onFailure {
                 _state.value = UpdateInstallState.Error(
-                    it.message ?: "Could not open the package installer",
+                    it.message ?: str(R.string.could_not_open_the_package_installer),
                 )
             }
     }

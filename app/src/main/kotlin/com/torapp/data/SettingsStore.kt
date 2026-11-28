@@ -125,10 +125,11 @@ class SettingsStore(context: Context) {
         write(settings)
     }
 
+    /** The chosen folder, or the default one if it has gone, as with a removed SD card. */
     fun ensureDownloadDir(): File {
-        val dir = File(current.downloadDir)
-        dir.mkdirs()
-        return dir
+        val chosen = File(current.downloadDir)
+        if (isWritableDir(chosen)) return chosen
+        return File(defaultDownloadDir(appContext))
     }
 
     private fun read(): AppSettings {

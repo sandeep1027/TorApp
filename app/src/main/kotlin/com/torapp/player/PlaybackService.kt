@@ -1,5 +1,6 @@
 package com.torapp.player
 
+import com.torapp.i18n.str
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -119,8 +120,8 @@ class PlaybackService : Service() {
         )
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle("Playing in background")
-            .setContentText("TorApp is still playing audio/video")
+            .setContentTitle(str(R.string.playing_in_background))
+            .setContentText(str(R.string.torapp_is_still_playing_audio_video))
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -130,13 +131,13 @@ class PlaybackService : Service() {
                 } else {
                     android.R.drawable.ic_media_play
                 },
-                if (PlaybackBridge.isPlaying()) "Pause" else "Play",
+                if (PlaybackBridge.isPlaying()) str(R.string.pause) else str(R.string.play),
                 toggle,
             )
         if (PlaybackBridge.hasNext()) {
-            builder.addAction(android.R.drawable.ic_media_next, "Next", next)
+            builder.addAction(android.R.drawable.ic_media_next, str(R.string.next), next)
         }
-        builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", close)
+        builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, str(R.string.close), close)
         builder.build()
     }
 
@@ -152,10 +153,10 @@ class PlaybackService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
-                "Background playback",
+                str(R.string.background_playback),
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Playback controls while TorApp is in the background"
+                description = str(R.string.playback_controls_while_torapp_is_in)
                 setShowBadge(false)
             },
         )

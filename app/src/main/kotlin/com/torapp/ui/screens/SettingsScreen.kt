@@ -1,5 +1,7 @@
 package com.torapp.ui.screens
 
+import com.torapp.R
+import com.torapp.i18n.str
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -56,6 +58,7 @@ import com.torapp.core.format.formatBytes
 import com.torapp.data.DebridRepository
 import com.torapp.data.PlayerPreference
 import com.torapp.data.ThemeMode
+import com.torapp.data.storageVolumes
 import com.torapp.data.label
 import com.torapp.stream.ExternalPlayer
 import com.torapp.ui.SettingsViewModel
@@ -116,7 +119,7 @@ fun SettingsScreen(
                 )
             }
             viewModel.setExportTree(uri.toString())
-            onNotice("Export folder selected")
+            onNotice(str(R.string.export_folder_selected))
         }
     }
     var trackerText by remember(settings.trackers) {
@@ -166,15 +169,15 @@ fun SettingsScreen(
     ) {
         item {
             PageHeader(
-                title = "Settings",
-                subtitle = "Tune the client and where files land",
+                title = str(R.string.settings),
+                subtitle = str(R.string.tune_the_client_and_where_files),
             )
         }
 
         item {
-            SectionCard("Appearance") {
+            SectionCard(str(R.string.appearance)) {
                 Text(
-                    text = "Theme",
+                    text = str(R.string.theme),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -195,9 +198,9 @@ fun SettingsScreen(
         }
 
         item {
-            SectionCard("Player") {
+            SectionCard(str(R.string.player)) {
                 Text(
-                    text = "Preferred player",
+                    text = str(R.string.preferred_player),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -206,7 +209,7 @@ fun SettingsScreen(
                         onClick = {
                             viewModel.setPlayerPreference(PlayerPreference.BUILT_IN)
                         },
-                        label = { Text("Built-in") },
+                        label = { Text(str(R.string.built_in)) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -217,7 +220,7 @@ fun SettingsScreen(
                         onClick = {
                             viewModel.setPlayerPreference(PlayerPreference.EXTERNAL)
                         },
-                        label = { Text("External player") },
+                        label = { Text(str(R.string.external_player)) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -226,15 +229,13 @@ fun SettingsScreen(
                 }
                 if (settings.playerPreference == PlayerPreference.BUILT_IN) {
                     Text(
-                        text = "Media3 plays completed files and progressive in-progress streams. " +
-                            "Subtitles, tracks, gestures, speed and PiP are built in.",
+                        text = str(R.string.media3_plays_completed_files_and_progressive),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
                     Text(
-                        text = "Choose an installed player for completed files. " +
-                            "In-progress downloads always use the built-in player.",
+                        text = str(R.string.choose_an_installed_player_for_completed),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -242,7 +243,7 @@ fun SettingsScreen(
                         FilterChip(
                             selected = settings.externalPlayerPackage.isBlank(),
                             onClick = { viewModel.setExternalPlayer("") },
-                            label = { Text("Ask every time") },
+                            label = { Text(str(R.string.ask_every_time)) },
                         )
                         installedPlayers.forEach { player ->
                             FilterChip(
@@ -254,8 +255,7 @@ fun SettingsScreen(
                     }
                     if (installedPlayers.isEmpty()) {
                         Text(
-                            text = "No external video players found. Install one from your app store, " +
-                                "or switch to Built-in.",
+                            text = str(R.string.no_external_video_players_found_install),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -265,31 +265,29 @@ fun SettingsScreen(
         }
 
         item {
-            SectionCard("Debrid") {
+            SectionCard(str(R.string.debrid_2)) {
                 Text(
-                    text = "Optional provider support. Off by default; TorApp makes no " +
-                        "TorBox or Real-Debrid calls until you enable it and use the " +
-                        "Debrid action from a search result.",
+                    text = str(R.string.optional_provider_support_off_by_default),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 SettingSwitch(
-                    title = "Enable Debrid",
-                    subtitle = "Show the Debrid action and allow provider API calls.",
+                    title = str(R.string.enable_debrid),
+                    subtitle = str(R.string.show_the_debrid_action_and_allow),
                     checked = settings.debridEnabled,
                     onChange = viewModel::setDebridEnabled,
                 )
                 if (settings.debridEnabled) {
                     SettingSwitch(
-                        title = "Cached-only",
-                        subtitle = "Reject torrents that the provider has not already cached.",
+                        title = str(R.string.cached_only),
+                        subtitle = str(R.string.reject_torrents_that_the_provider_has),
                         checked = settings.debridCachedOnly,
                         onChange = viewModel::setDebridCachedOnly,
                     )
                     OutlinedTextField(
                         value = torboxToken,
                         onValueChange = { torboxToken = it },
-                        label = { Text("TorBox API key") },
+                        label = { Text(str(R.string.torbox_api_key)) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
@@ -297,7 +295,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = realDebridToken,
                         onValueChange = { realDebridToken = it },
-                        label = { Text("Real-Debrid API token") },
+                        label = { Text(str(R.string.real_debrid_api_token)) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
@@ -307,22 +305,21 @@ fun SettingsScreen(
                             onClick = {
                                 viewModel.setTorboxToken(torboxToken)
                                 viewModel.setRealDebridToken(realDebridToken)
-                                onNotice("Debrid tokens saved")
+                                onNotice(str(R.string.debrid_tokens_saved))
                             },
-                        ) { Text("Save tokens") }
+                        ) { Text(str(R.string.save_tokens)) }
                         TextButton(
                             onClick = {
                                 torboxToken = ""
                                 realDebridToken = ""
                                 viewModel.setTorboxToken("")
                                 viewModel.setRealDebridToken("")
-                                onNotice("Debrid tokens cleared")
+                                onNotice(str(R.string.debrid_tokens_cleared))
                             },
-                        ) { Text("Clear") }
+                        ) { Text(str(R.string.clear)) }
                     }
                     Text(
-                        text = "Tokens are stored encrypted on this device and are sent " +
-                            "only to the provider you choose for an action.",
+                        text = str(R.string.tokens_are_stored_encrypted_on_this),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -334,7 +331,7 @@ fun SettingsScreen(
                     }
                 } else {
                     Text(
-                        text = "Enable Debrid to add API keys and show the action on results.",
+                        text = str(R.string.enable_debrid_to_add_api_keys),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -343,16 +340,16 @@ fun SettingsScreen(
         }
 
         item {
-            SectionCard("Downloads") {
+            SectionCard(str(R.string.downloads)) {
                 Text(
-                    text = "Concurrent downloads",
+                    text = str(R.string.concurrent_downloads),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
                     text = if (settings.maxDownloads == 0) {
-                        "Unlimited"
+                        str(R.string.unlimited)
                     } else {
-                        "${settings.maxDownloads} at a time"
+                        str(R.string.at_a_time, settings.maxDownloads)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -370,8 +367,8 @@ fun SettingsScreen(
                             downloadLimit = value.filter(Char::isDigit).take(7)
                             viewModel.setDownloadLimitKbps(downloadLimit.toIntOrNull() ?: 0)
                         },
-                        label = { Text("Download KB/s") },
-                        supportingText = { Text("0 = unlimited") },
+                        label = { Text(str(R.string.download_kb_s)) },
+                        supportingText = { Text(str(R.string.s_0_unlimited)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
@@ -382,8 +379,8 @@ fun SettingsScreen(
                             uploadLimit = value.filter(Char::isDigit).take(7)
                             viewModel.setUploadLimitKbps(uploadLimit.toIntOrNull() ?: 0)
                         },
-                        label = { Text("Upload KB/s") },
-                        supportingText = { Text("0 = unlimited") },
+                        label = { Text(str(R.string.upload_kb_s)) },
+                        supportingText = { Text(str(R.string.s_0_unlimited)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
@@ -396,8 +393,8 @@ fun SettingsScreen(
                             seedRatio = value.filter { it.isDigit() || it == '.' }.take(6)
                             viewModel.setSeedRatioLimit(seedRatio.toFloatOrNull() ?: 0f)
                         },
-                        label = { Text("Seed ratio") },
-                        supportingText = { Text("0 = no limit") },
+                        label = { Text(str(R.string.seed_ratio)) },
+                        supportingText = { Text(str(R.string.s_0_no_limit)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f),
@@ -408,42 +405,68 @@ fun SettingsScreen(
                             seedTime = value.filter(Char::isDigit).take(6)
                             viewModel.setSeedTimeLimitMinutes(seedTime.toIntOrNull() ?: 0)
                         },
-                        label = { Text("Seed minutes") },
-                        supportingText = { Text("0 = no limit") },
+                        label = { Text(str(R.string.seed_minutes)) },
+                        supportingText = { Text(str(R.string.s_0_no_limit)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
                     )
                 }
                 SettingSwitch(
-                    title = "Wi-Fi only",
-                    subtitle = "Pause torrent traffic when not on Wi-Fi or Ethernet.",
+                    title = str(R.string.wi_fi_only),
+                    subtitle = str(R.string.pause_torrent_traffic_when_not_on),
                     checked = settings.wifiOnly,
                     onChange = viewModel::setWifiOnly,
                 )
                 SettingSwitch(
-                    title = "Charging only",
-                    subtitle = "Pause torrent traffic while the device is on battery.",
+                    title = str(R.string.charging_only),
+                    subtitle = str(R.string.pause_torrent_traffic_while_the_device),
                     checked = settings.chargingOnly,
                     onChange = viewModel::setChargingOnly,
                 )
                 SettingSwitch(
-                    title = "Sequential download",
-                    subtitle = "Fetch pieces in order so media can start sooner.",
+                    title = str(R.string.sequential_download),
+                    subtitle = str(R.string.fetch_pieces_in_order_so_media),
                     checked = settings.sequentialDownload,
                     onChange = viewModel::setSequential,
                 )
                 SettingSwitch(
-                    title = "Keep seeding",
-                    subtitle = "Keep sharing a torrent after it finishes. Uses battery and data.",
+                    title = str(R.string.keep_seeding),
+                    subtitle = str(R.string.keep_sharing_a_torrent_after_it),
                     checked = settings.keepSeeding,
                     onChange = viewModel::setKeepSeeding,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
-                    text = "Download folder",
+                    text = str(R.string.download_folder),
                     style = MaterialTheme.typography.titleMedium,
                 )
+                // Offered only when there is more than internal storage.
+                val volumes = remember(settings.downloadDir) { storageVolumes(context) }
+                if (volumes.size > 1) {
+                    volumes.forEach { volume ->
+                        FilterChip(
+                            selected = settings.downloadDir == volume.path,
+                            onClick = { viewModel.setDownloadDir(volume.path) },
+                            label = {
+                                val free = formatBytes(volume.freeBytes)
+                                val size = formatBytes(volume.totalBytes)
+                                Text(
+                                    if (volume.removable) {
+                                        str(R.string.sd_card_or_usb_free_of, free, size)
+                                    } else {
+                                        str(R.string.internal_storage_free_of, free, size)
+                                    },
+                                )
+                            },
+                        )
+                    }
+                    Text(
+                        str(R.string.applies_to_new_downloads_existing_ones),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Text(
                     text = settings.downloadDir,
                     style = MaterialTheme.typography.bodySmall,
@@ -454,39 +477,39 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = {
                             copyText(context, settings.downloadDir)
-                            onNotice("Folder path copied")
+                            onNotice(str(R.string.folder_path_copied))
                         },
-                    ) { Text("Copy path") }
+                    ) { Text(str(R.string.copy_path)) }
                     TextButton(
                         onClick = {
                             viewModel.resetDownloadDir()
-                            onNotice("Download folder reset")
+                            onNotice(str(R.string.download_folder_reset))
                         },
-                    ) { Text("Reset") }
+                    ) { Text(str(R.string.reset)) }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
-                    text = "Export folder",
+                    text = str(R.string.export_folder),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    text = settings.exportTreeUri.ifBlank { "Not selected" },
+                    text = settings.exportTreeUri.ifBlank { str(R.string.not_selected) },
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "Downloads stay in the app folder. Completed files can be copied to this SAF folder from Library.",
+                    text = str(R.string.downloads_stay_in_the_app_folder),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { exportPicker.launch(null) }) {
-                        Text("Choose folder")
+                        Text(str(R.string.choose_folder))
                     }
                     if (settings.exportTreeUri.isNotBlank()) {
                         TextButton(onClick = { viewModel.setExportTree("") }) {
-                            Text("Clear")
+                            Text(str(R.string.clear))
                         }
                     }
                 }
@@ -494,10 +517,10 @@ fun SettingsScreen(
         }
 
         item {
-            SectionCard("Search") {
+            SectionCard(str(R.string.search)) {
                 SettingSwitch(
-                    title = "Alive only by default",
-                    subtitle = "Hide rows with zero seeders where the source reports swarm health.",
+                    title = str(R.string.alive_only_by_default),
+                    subtitle = str(R.string.hide_rows_with_zero_seeders_where),
                     checked = settings.hideDead,
                     onChange = viewModel::setHideDead,
                 )
@@ -505,9 +528,9 @@ fun SettingsScreen(
         }
 
         item {
-            SectionCard("Extra trackers") {
+            SectionCard(str(R.string.extra_trackers)) {
                 Text(
-                    text = "Added to every magnet alongside the built-in public trackers.",
+                    text = str(R.string.added_to_every_magnet_alongside_the),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -515,7 +538,7 @@ fun SettingsScreen(
                     value = trackerText,
                     onValueChange = { trackerText = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Comma or space separated") },
+                    label = { Text(str(R.string.comma_or_space_separated)) },
                     placeholder = { Text("udp://tracker.example:6969/announce") },
                     minLines = 2,
                     maxLines = 4,
@@ -527,14 +550,14 @@ fun SettingsScreen(
                     Button(
                         onClick = {
                             viewModel.setTrackers(trackerText)
-                            onNotice("Trackers saved")
+                            onNotice(str(R.string.trackers_saved))
                         },
-                    ) { Text("Save") }
+                    ) { Text(str(R.string.save)) }
                     Text(
                         text = if (settings.trackers.isEmpty()) {
-                            "None saved"
+                            str(R.string.none_saved)
                         } else {
-                            "${settings.trackers.size} saved"
+                            str(R.string.saved_count, settings.trackers.size)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -544,28 +567,28 @@ fun SettingsScreen(
         }
 
         item {
-            SectionCard("Notifications") {
+            SectionCard(str(R.string.notifications)) {
                 SettingSwitch(
-                    title = "Download progress",
-                    subtitle = "Per-download notifications with pause/resume/cancel actions",
+                    title = str(R.string.download_progress),
+                    subtitle = str(R.string.per_download_notifications_with_pause_resume),
                     checked = settings.downloadNotifications,
                     onChange = viewModel::setDownloadNotifications,
                 )
                 SettingSwitch(
-                    title = "Completed downloads",
-                    subtitle = "Notify when a download finishes",
+                    title = str(R.string.completed_downloads),
+                    subtitle = str(R.string.notify_when_a_download_finishes),
                     checked = settings.completionNotifications,
                     onChange = viewModel::setCompletionNotifications,
                 )
                 SettingSwitch(
-                    title = "Watchlist matches",
-                    subtitle = "Notify when a watch rule adds downloads",
+                    title = str(R.string.watchlist_matches),
+                    subtitle = str(R.string.notify_when_a_watch_rule_adds),
                     checked = settings.watchlistNotifications,
                     onChange = viewModel::setWatchlistNotifications,
                 )
                 SettingSwitch(
-                    title = "Background playback",
-                    subtitle = "Show playback controls while TorApp is in the background",
+                    title = str(R.string.background_playback),
+                    subtitle = str(R.string.show_playback_controls_while_torapp_is),
                     checked = settings.playbackNotifications,
                     onChange = viewModel::setPlaybackNotifications,
                 )
@@ -573,20 +596,20 @@ fun SettingsScreen(
         }
 
         item {
-            SectionCard("Subtitles") {
+            SectionCard(str(R.string.subtitles)) {
                 Text(
-                    "OpenSubtitles API key",
+                    str(R.string.opensubtitles_api_key),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    "Online subtitle search is disabled until a key is set. Each person supplies their own free key.",
+                    str(R.string.online_subtitle_search_is_disabled_until),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
                     value = subtitleApiKey,
                     onValueChange = { subtitleApiKey = it },
-                    label = { Text("API key") },
+                    label = { Text(str(R.string.api_key)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
@@ -594,8 +617,8 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
                         viewModel.setSubtitleApiKey(subtitleApiKey)
-                        onNotice("Subtitle API key saved")
-                    }) { Text("Save") }
+                        onNotice(str(R.string.subtitle_api_key_saved))
+                    }) { Text(str(R.string.save)) }
                     OutlinedButton(onClick = {
                         context.startActivity(
                             Intent(
@@ -603,15 +626,15 @@ fun SettingsScreen(
                                 Uri.parse("https://www.opensubtitles.com/en/consumers"),
                             ),
                         )
-                    }) { Text("Get free key") }
+                    }) { Text(str(R.string.get_free_key)) }
                 }
                 SettingSwitch(
-                    title = "Fetch subtitles automatically",
-                    subtitle = "When a video has none in your language. Uses your key's daily allowance.",
+                    title = str(R.string.fetch_subtitles_automatically),
+                    subtitle = str(R.string.when_a_video_has_none_in),
                     checked = settings.autoSubtitles,
                     onChange = viewModel::setAutoSubtitles,
                 )
-                Text("Preferred language", style = MaterialTheme.typography.titleMedium)
+                Text(str(R.string.preferred_language), style = MaterialTheme.typography.titleMedium)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(SUBTITLE_LANGUAGES, key = { it.first }) { (code, label) ->
                         FilterChip(
@@ -625,18 +648,16 @@ fun SettingsScreen(
         }
 
         item {
-            SectionCard("Posters and descriptions") {
+            SectionCard(str(R.string.posters_and_descriptions)) {
                 Text(
-                    "Optional. With your own free TMDB key, the titles of films and series " +
-                        "in your library and in result details are sent to themoviedb.org " +
-                        "to fetch posters, descriptions and ratings.",
+                    str(R.string.optional_with_your_own_free_tmdb),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
                     value = tmdbKey,
                     onValueChange = { tmdbKey = it },
-                    label = { Text("API key or read access token") },
+                    label = { Text(str(R.string.api_key_or_read_access_token)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
@@ -644,8 +665,8 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
                         viewModel.setTmdbKey(tmdbKey)
-                        onNotice(if (tmdbKey.isBlank()) "Posters turned off" else "TMDB key saved")
-                    }) { Text("Save") }
+                        onNotice(if (tmdbKey.isBlank()) str(R.string.posters_turned_off) else str(R.string.tmdb_key_saved))
+                    }) { Text(str(R.string.save)) }
                     OutlinedButton(onClick = {
                         runCatching {
                             context.startActivity(
@@ -655,7 +676,7 @@ fun SettingsScreen(
                                 ),
                             )
                         }
-                    }) { Text("Get free key") }
+                    }) { Text(str(R.string.get_free_key)) }
                 }
                 Text(
                     TMDB_NOTICE,
@@ -666,22 +687,22 @@ fun SettingsScreen(
         }
 
         item {
-            SectionCard("Storage") {
+            SectionCard(str(R.string.storage)) {
                 Text(
-                    "${formatBytes(storageUsed)} used · ${formatBytes(storageFree)} free",
+                    str(R.string.used_free, formatBytes(storageUsed), formatBytes(storageFree)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 SettingSwitch(
-                    title = "Delete after watching",
-                    subtitle = "Remove the files when playback reaches the end",
+                    title = str(R.string.delete_after_watching),
+                    subtitle = str(R.string.remove_the_files_when_playback_reaches),
                     checked = settings.autoDeleteWatched,
                     onChange = viewModel::setAutoDeleteWatched,
                 )
                 OutlinedTextField(
                     value = cleanupDays,
                     onValueChange = { cleanupDays = it.filter(Char::isDigit).take(4) },
-                    label = { Text("Delete finished older than days") },
+                    label = { Text(str(R.string.delete_finished_older_than_days)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -690,39 +711,39 @@ fun SettingsScreen(
                     OutlinedButton(onClick = {
                         val days = cleanupDays.toIntOrNull() ?: 0
                         viewModel.setCleanupDays(days)
-                        onNotice(if (days == 0) "Automatic cleanup disabled" else "Cleanup set to $days days")
-                    }) { Text("Save") }
+                        onNotice(if (days == 0) str(R.string.automatic_cleanup_disabled) else str(R.string.cleanup_set_to_days, days))
+                    }) { Text(str(R.string.save)) }
                     Button(onClick = {
                         val days = cleanupDays.toIntOrNull() ?: 0
                         viewModel.setCleanupDays(days)
                         onCleanupHistory(days)
-                    }) { Text("Clean now") }
+                    }) { Text(str(R.string.clean_now)) }
                 }
             }
         }
 
         item {
-            SectionCard("Watchlist & backup") {
+            SectionCard(str(R.string.watchlist_backup)) {
                 Button(
                     onClick = onOpenWatchlist,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Watchlist & RSS") }
+                ) { Text(str(R.string.watchlist_rss)) }
                 SettingSwitch(
-                    title = "Include keys in backup",
-                    subtitle = "Writes API keys and tokens into the file as plain text.",
+                    title = str(R.string.include_keys_in_backup),
+                    subtitle = str(R.string.writes_api_keys_and_tokens_into),
                     checked = includeSecrets,
                     onChange = { includeSecrets = it },
                 )
                 OutlinedButton(
                     onClick = { backupExport.launch("TorApp-backup-${System.currentTimeMillis()}.json") },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Export backup") }
+                ) { Text(str(R.string.export_backup)) }
                 OutlinedButton(
                     onClick = { backupImport.launch(arrayOf("application/json")) },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Import backup") }
+                ) { Text(str(R.string.import_backup)) }
                 Text(
-                    "Backups include the queue, history and settings. Keys already on this device are kept when you restore.",
+                    str(R.string.backups_include_the_queue_history_and),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -730,7 +751,7 @@ fun SettingsScreen(
         }
 
         item {
-            SectionCard("About") {
+            SectionCard(str(R.string.about)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -746,26 +767,23 @@ fun SettingsScreen(
                     )
                 }
                 Text(
-                    text = "TorApp is a native Android torrent client inspired by torlink. " +
-                        "Search, downloads, seeding and playback happen on this device.",
+                    text = str(R.string.torapp_is_a_native_android_torrent),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
-                    text = "Engine: libtorrent4j (libtorrent) · Player: AndroidX Media3 ExoPlayer",
+                    text = str(R.string.engine_libtorrent4j_libtorrent_player_androidx_media3),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "Sources: FitGirl, YTS, The Pirate Bay, EZTV, Nyaa, SubsPlease, BitTorrented",
+                    text = str(R.string.sources_fitgirl_yts_the_pirate_bay),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "TorApp does not host or index content. Downloading copyrighted " +
-                        "material may be illegal where you live; you are responsible for what " +
-                        "you download and share. This build is for personal sideloading.",
+                    text = str(R.string.torapp_does_not_host_or_index),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -797,10 +815,9 @@ private fun DebridAccountRow(
                             { account ->
                                 buildString {
                                     append(account.label)
-                                    append(if (account.premium) " · Premium" else " · Free")
+                                    append(" · "); append(if (account.premium) str(R.string.premium) else str(R.string.free))
                                     account.expiresAt?.takeIf { it.isNotBlank() }?.let {
-                                        append(" · until ")
-                                        append(it)
+                                        append(" · "); append(str(R.string.valid_until, it))
                                     }
                                     account.detail?.takeIf { it.isNotBlank() }?.let {
                                         append(" · ")
@@ -808,12 +825,12 @@ private fun DebridAccountRow(
                                     }
                                 }
                             },
-                            { it.message ?: "Account check failed" },
+                            { it.message ?: str(R.string.account_check_failed) },
                         )
                     loading = false
                 }
             },
-        ) { Text("Check ${provider.label()}") }
+        ) { Text(str(R.string.check, provider.label())) }
         if (loading) {
             CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
         }
@@ -851,25 +868,25 @@ private fun SettingSwitch(
     }
 }
 
-private val SUBTITLE_LANGUAGES = listOf(
+private val SUBTITLE_LANGUAGES get() = listOf(
     "en" to "English",
-    "es" to "Spanish",
-    "fr" to "French",
-    "de" to "German",
-    "it" to "Italian",
-    "pt" to "Portuguese",
-    "hi" to "Hindi",
-    "ta" to "Tamil",
-    "ar" to "Arabic",
-    "ja" to "Japanese",
-    "ko" to "Korean",
-    "zh" to "Chinese",
+    "es" to str(R.string.spanish),
+    "fr" to str(R.string.french),
+    "de" to str(R.string.german),
+    "it" to str(R.string.italian),
+    "pt" to str(R.string.portuguese),
+    "hi" to str(R.string.hindi),
+    "ta" to str(R.string.tamil),
+    "ar" to str(R.string.arabic),
+    "ja" to str(R.string.japanese),
+    "ko" to str(R.string.korean),
+    "zh" to str(R.string.chinese),
 )
 
 private fun ThemeMode.label(): String = when (this) {
-    ThemeMode.SYSTEM -> "System"
-    ThemeMode.DARK -> "Dark"
-    ThemeMode.LIGHT -> "Light"
+    ThemeMode.SYSTEM -> str(R.string.system)
+    ThemeMode.DARK -> str(R.string.dark)
+    ThemeMode.LIGHT -> str(R.string.light)
 }
 
 private fun copyText(context: Context, text: String) {

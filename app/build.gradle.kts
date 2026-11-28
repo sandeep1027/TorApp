@@ -89,6 +89,16 @@ android {
         }
     }
 
+    lint {
+        // These Compose checks crash lint itself with this library combination.
+        disable += setOf(
+            "ModifierFactoryExtensionFunction",
+            "ModifierFactoryReturnType",
+            "ModifierFactoryUnreferencedReceiver",
+            "SuspiciousModifierThen",
+        )
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

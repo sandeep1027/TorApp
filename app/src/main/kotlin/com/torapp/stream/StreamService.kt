@@ -1,6 +1,9 @@
 package com.torapp.stream
 
+import com.torapp.i18n.str
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
+import androidx.core.app.NotificationManagerCompat
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -29,6 +32,7 @@ import kotlinx.coroutines.launch
 class StreamService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var server: StreamServer
+    private lateinit var share: LanShare
 
     override fun onCreate() {
         super.onCreate()
@@ -40,11 +44,20 @@ class StreamService : Service() {
             buildNotification(),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
+        share = (application as TorApp).container.lanShare
         scope.launch {
             var idleSince = System.currentTimeMillis()
+            var shown: ShareSession? = null
             while (isActive) {
                 if (server.activeStreams.value > 0) idleSince = System.currentTimeMillis()
-                if (System.currentTimeMillis() - idleSince > IDLE_STOP_MS) {
+                val sharing = share.session.value
+                if (sharing != shown) {
+                    shown = sharing
+                    idleSince = System.currentTimeMillis()
+                    updateNotification()
+                }
+                val limit = if (sharing != null) SHARE_IDLE_STOP_MS else IDLE_STOP_MS
+                if (System.currentTimeMillis() - idleSince > limit) {
                     stopSelf()
                     break
                 }
@@ -63,13 +76,28 @@ class StreamService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /** Streams use the time-limited dataSync type and must stop when told to. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopSelf()
+    }
+
     override fun onDestroy() {
+        // Nothing stays reachable from the network once the service has gone.
+        share.stop()
         server.stop()
         scope.cancel()
         super.onDestroy()
     }
 
+    @SuppressLint("MissingPermission")
+    private fun updateNotification() {
+        runCatching {
+            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, buildNotification())
+        }
+    }
+
     private fun buildNotification(): android.app.Notification {
+        val sharing = (application as TorApp).container.lanShare.session.value
         val open = PendingIntent.getActivity(
             this,
             0,
@@ -84,10 +112,12 @@ class StreamService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle("Streaming to player")
-            .setContentText("TorApp is serving a local stream")
+            .setContentTitle(
+                if (sharing != null) str(R.string.sharing_on_your_network) else str(R.string.streaming_to_player),
+            )
+            .setContentText(sharing?.url ?: str(R.string.torapp_is_serving_a_local_stream))
             .setContentIntent(open)
-            .addAction(0, "Stop", stop)
+            .addAction(0, str(R.string.stop), stop)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -99,10 +129,10 @@ class StreamService : Service() {
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
-                "Streaming",
+                str(R.string.streaming),
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Local stream served to a video player"
+                description = str(R.string.local_stream_served_to_a_video)
                 setShowBadge(false)
             },
         )
@@ -113,6 +143,7 @@ class StreamService : Service() {
         private const val NOTIFICATION_ID = 4102
         private const val ACTION_STOP = "com.torapp.action.STOP_STREAM"
         private const val IDLE_STOP_MS = 5 * 60_000L
+        private const val SHARE_IDLE_STOP_MS = 30 * 60_000L
 
         fun start(context: Context) {
             runCatching {

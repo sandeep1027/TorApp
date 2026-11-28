@@ -1,5 +1,7 @@
 package com.torapp.ui.screens
 
+import com.torapp.R
+import com.torapp.i18n.str
 import android.app.Activity
 import android.media.AudioManager
 import android.os.SystemClock
@@ -16,6 +18,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import com.torapp.core.media.Chapter
+import com.torapp.ui.components.focusOutline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -50,6 +53,10 @@ import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -107,7 +114,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-internal enum class GestureMode { SEEK, BRIGHTNESS, VOLUME }
+internal enum class GestureMode { SEEK, BRIGHTNESS, VOLUME, ZOOM, SPEED }
 
 /** What the player shows about the torrent behind an in-progress stream. */
 internal data class StreamStatus(
@@ -121,21 +128,23 @@ internal data class StreamStatus(
 ) {
     val summary: String
         get() = when {
-            paused -> "Paused · $progress%"
-            queued -> "Queued · $progress%"
-            else -> listOf("$progress%", speed, "$peers peers")
+            paused -> str(R.string.paused_2, progress)
+            queued -> str(R.string.queued_3, progress)
+            else -> listOf("$progress%", speed, str(R.string.peers, peers))
                 .filter { it.isNotBlank() }
                 .joinToString(" · ")
         }
 }
 
 private const val SKIP_INTRO_MS = 85_000L
+private const val HOLD_MS = 600L
 private val Scrim = Color.Black
 private val Muted = Color.White.copy(alpha = 0.7f)
 
 /**
  * Tap to show or hide controls, double tap a side to skip ten seconds, drag
- * sideways to seek, and drag vertically for brightness (left) or volume (right).
+ * sideways to seek, drag vertically for brightness (left) or volume (right),
+ * pinch to zoom, and hold to play at double speed.
  */
 @Composable
 internal fun PlayerGestureLayer(
@@ -144,7 +153,13 @@ internal fun PlayerGestureLayer(
     audioManager: AudioManager?,
     onTap: () -> Unit,
     onFeedback: (GestureMode, String) -> Unit,
+    /** A pinch step: the scale factor and how far the fingers moved. */
+    onZoom: (Float, Offset) -> Unit,
+    /** True while a finger is held still, false when it lifts. */
+    onHold: (Boolean) -> Unit,
 ) {
+    val currentOnZoom by rememberUpdatedState(onZoom)
+    val currentOnHold by rememberUpdatedState(onHold)
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnFeedback by rememberUpdatedState(onFeedback)
     val lastTap = remember { LongArray(1) }
@@ -167,9 +182,42 @@ internal fun PlayerGestureLayer(
                     var up = false
                     val slop = viewConfiguration.touchSlop
 
+                    var pinching = false
+                    var held = false
+                    try {
                     while (!up) {
-                        val event = awaitPointerEvent()
+                        // No movement for a moment means the finger is being held.
+                        val waiting = mode == null && !held && !pinching
+                        val event = if (waiting) {
+                            val remaining = down.uptimeMillis + HOLD_MS - SystemClock.uptimeMillis()
+                            withTimeoutOrNull(remaining.coerceAtLeast(1L)) { awaitPointerEvent() }
+                        } else {
+                            awaitPointerEvent()
+                        }
+                        if (event == null) {
+                            held = true
+                            currentOnHold(true)
+                            continue
+                        }
+                        if (event.changes.count { it.pressed } >= 2) {
+                            // A second finger turns any other gesture into a pinch.
+                            if (held) {
+                                held = false
+                                currentOnHold(false)
+                            }
+                            pinching = true
+                            mode = null
+                            currentOnZoom(event.calculateZoom(), event.calculatePan())
+                            event.changes.forEach { it.consume() }
+                            continue
+                        }
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (pinching || held) {
+                            // Wait for the fingers to lift without doing anything else.
+                            change.consume()
+                            if (!change.pressed) up = true
+                            continue
+                        }
                         total += change.positionChange()
                         last = change.position
                         if (mode == null && total.getDistance() > slop) {
@@ -221,16 +269,22 @@ internal fun PlayerGestureLayer(
                                     "${(value * 100f / maxVolume).roundToInt()}%",
                                 )
                             }
-                            null -> Unit
+                            GestureMode.ZOOM, GestureMode.SPEED, null -> Unit
                         }
 
                         if (mode != null) change.consume()
                         if (!change.pressed) up = true
                     }
+                    } finally {
+                        if (held) currentOnHold(false)
+                    }
+                    if (pinching || held) return@awaitEachGesture
 
                     when (mode) {
                         GestureMode.SEEK -> player.seekTo(seekTarget)
-                        GestureMode.BRIGHTNESS, GestureMode.VOLUME -> Unit
+                        GestureMode.BRIGHTNESS, GestureMode.VOLUME,
+                        GestureMode.ZOOM, GestureMode.SPEED,
+                        -> Unit
                         null -> {
                             if ((last - start).getDistance() > slop) return@awaitEachGesture
                             val now = SystemClock.uptimeMillis()
@@ -311,7 +365,7 @@ internal fun PlayerControlsOverlay(
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ControlButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+                ControlButton(Icons.AutoMirrored.Rounded.ArrowBack, str(R.string.back), onBack)
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -333,14 +387,14 @@ internal fun PlayerControlsOverlay(
                     )
                 }
                 if (showPlaylist) {
-                    ControlButton(Icons.AutoMirrored.Rounded.PlaylistPlay, "Playlist", onPlaylist)
+                    ControlButton(Icons.AutoMirrored.Rounded.PlaylistPlay, str(R.string.playlist), onPlaylist)
                 }
-                ControlButton(Icons.Rounded.Subtitles, "Subtitles and tracks", onTracks)
+                ControlButton(Icons.Rounded.Subtitles, str(R.string.subtitles_and_tracks), onTracks)
                 if (showPip) {
-                    ControlButton(Icons.Rounded.PictureInPictureAlt, "Picture in picture", onPip)
+                    ControlButton(Icons.Rounded.PictureInPictureAlt, str(R.string.picture_in_picture), onPip)
                 }
-                ControlButton(Icons.Rounded.Lock, "Lock controls", onLock)
-                ControlButton(Icons.Rounded.Settings, "Playback settings", onSettings)
+                ControlButton(Icons.Rounded.Lock, str(R.string.lock_controls), onLock)
+                ControlButton(Icons.Rounded.Settings, str(R.string.playback_settings), onSettings)
             }
 
             Row(
@@ -351,13 +405,13 @@ internal fun PlayerControlsOverlay(
                 if (hasPrevious || hasNext) {
                     ControlButton(
                         Icons.Rounded.SkipPrevious,
-                        "Previous item",
+                        str(R.string.previous_item),
                         onPrevious,
                         enabled = hasPrevious,
                         size = 52,
                     )
                 }
-                ControlButton(Icons.Rounded.Replay10, "Back 10 seconds", { onSeekBy(-10_000L) }, size = 56)
+                ControlButton(Icons.Rounded.Replay10, str(R.string.back_10_seconds), { onSeekBy(-10_000L) }, size = 56)
                 Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
                     // The buffering spinner is drawn by the status overlay.
                     if (!isBuffering) {
@@ -365,22 +419,23 @@ internal fun PlayerControlsOverlay(
                             onClick = onPlayPause,
                             modifier = Modifier
                                 .size(76.dp)
+                                .focusOutline(CircleShape)
                                 .background(Scrim.copy(alpha = 0.55f), CircleShape),
                         ) {
                             Icon(
                                 if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                contentDescription = if (isPlaying) str(R.string.pause) else str(R.string.play),
                                 tint = Color.White,
                                 modifier = Modifier.size(48.dp),
                             )
                         }
                     }
                 }
-                ControlButton(Icons.Rounded.Forward10, "Forward 10 seconds", { onSeekBy(10_000L) }, size = 56)
+                ControlButton(Icons.Rounded.Forward10, str(R.string.forward_10_seconds), { onSeekBy(10_000L) }, size = 56)
                 if (hasPrevious || hasNext) {
                     ControlButton(
                         Icons.Rounded.SkipNext,
-                        "Next item",
+                        str(R.string.next_item),
                         onNext,
                         enabled = hasNext,
                         size = 52,
@@ -433,7 +488,7 @@ internal fun PlayerControlsOverlay(
                     if (chapters.isNotEmpty()) {
                         TextButton(onClick = onChapters) {
                             Text(
-                                chapter?.title?.ifBlank { null } ?: "Chapters",
+                                chapter?.title?.ifBlank { null } ?: str(R.string.chapters),
                                 color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -449,7 +504,7 @@ internal fun PlayerControlsOverlay(
                     TextButton(onClick = onResize) {
                         Icon(
                             Icons.Rounded.AspectRatio,
-                            contentDescription = "Resize",
+                            contentDescription = str(R.string.resize),
                             tint = Color.White,
                             modifier = Modifier.size(18.dp),
                         )
@@ -479,7 +534,13 @@ private fun ControlButton(
     enabled: Boolean = true,
     size: Int = 48,
 ) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(size.dp)) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .size(size.dp)
+            .focusOutline(CircleShape),
+    ) {
         Icon(
             icon,
             contentDescription = label,
@@ -525,7 +586,7 @@ private fun SeekBar(
             }
             .focusable()
             .semantics {
-                contentDescription = "Seek bar"
+                contentDescription = str(R.string.seek_bar)
                 progressBarRangeInfo = ProgressBarRangeInfo(fraction(position), 0f..1f)
                 setProgress { target ->
                     if (duration <= 0L) return@setProgress false
@@ -641,7 +702,7 @@ internal fun ChapterSheet(
                 ListItem(
                     headlineContent = {
                         Text(
-                            chapter.title.ifBlank { "Chapter ${index + 1}" },
+                            chapter.title.ifBlank { str(R.string.chapter, index + 1) },
                             color = if (chapter == current) {
                                 MaterialTheme.colorScheme.primary
                             } else {
@@ -675,7 +736,7 @@ internal fun LockedOverlay(unlockVisible: Boolean, onTap: () -> Unit, onUnlock: 
                     .padding(bottom = 32.dp),
             ) {
                 Icon(Icons.Rounded.LockOpen, contentDescription = null)
-                Text("  Unlock")
+                Text(str(R.string.unlock))
             }
         }
     }
@@ -708,9 +769,9 @@ internal fun BufferingStatus(
                 ) {
                     Text(
                         text = when {
-                            stream.paused -> "Download paused"
-                            stream.queued -> "Waiting for a download slot"
-                            else -> "Waiting for this part to download"
+                            stream.paused -> str(R.string.download_paused)
+                            stream.queued -> str(R.string.waiting_for_a_download_slot)
+                            else -> str(R.string.waiting_for_this_part_to_download)
                         },
                         style = MaterialTheme.typography.titleSmall,
                         color = Color.White,
@@ -718,7 +779,7 @@ internal fun BufferingStatus(
                     )
                     Text(stream.summary, style = MaterialTheme.typography.labelMedium, color = Muted)
                     if (stream.paused) {
-                        Button(onClick = onResume) { Text("Resume download") }
+                        Button(onClick = onResume) { Text(str(R.string.resume_download)) }
                     }
                 }
             }
@@ -744,6 +805,8 @@ internal fun GestureFeedback(mode: GestureMode, text: String, modifier: Modifier
                         if (text.contains('-')) Icons.Rounded.Replay10 else Icons.Rounded.Forward10
                     GestureMode.BRIGHTNESS -> Icons.Rounded.Brightness6
                     GestureMode.VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp
+                    GestureMode.ZOOM -> Icons.Rounded.ZoomIn
+                    GestureMode.SPEED -> Icons.Rounded.FastForward
                 },
                 contentDescription = null,
                 tint = Color.White,
@@ -771,7 +834,7 @@ internal fun PlaybackError(
             tint = Color.White,
             modifier = Modifier.size(48.dp),
         )
-        Text("Playback failed", color = Color.White, style = MaterialTheme.typography.titleLarge)
+        Text(str(R.string.playback_failed), color = Color.White, style = MaterialTheme.typography.titleLarge)
         Text(
             message,
             color = Muted,
@@ -781,8 +844,8 @@ internal fun PlaybackError(
             overflow = TextOverflow.Ellipsis,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = onRetry) { Text("Retry") }
-            TextButton(onClick = onBack) { Text("Back") }
+            Button(onClick = onRetry) { Text(str(R.string.retry)) }
+            TextButton(onClick = onBack) { Text(str(R.string.back)) }
         }
     }
 }
@@ -812,18 +875,18 @@ internal fun PlaybackSettingsSheet(
                 .padding(horizontal = 24.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Playback settings", style = MaterialTheme.typography.titleLarge)
-            Text("Speed", style = MaterialTheme.typography.titleSmall)
+            Text(str(R.string.playback_settings), style = MaterialTheme.typography.titleLarge)
+            Text(str(R.string.speed), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { option ->
                     FilterChip(
                         selected = speed == option,
                         onClick = { onSpeed(option) },
-                        label = { Text(if (option == 1f) "Normal" else "${option}x") },
+                        label = { Text(if (option == 1f) str(R.string.normal) else "${option}x") },
                     )
                 }
             }
-            Text("Picture size", style = MaterialTheme.typography.titleSmall)
+            Text(str(R.string.picture_size), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RESIZE_MODES.forEach { mode ->
                     FilterChip(
@@ -833,21 +896,21 @@ internal fun PlaybackSettingsSheet(
                     )
                 }
             }
-            Text("Sleep timer", style = MaterialTheme.typography.titleSmall)
+            Text(str(R.string.sleep_timer), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(null, 15, 30, 45, 60).forEach { minutes ->
                     FilterChip(
                         selected = sleepMinutes == minutes,
                         onClick = { onSleep(minutes) },
-                        label = { Text(if (minutes == null) "Off" else "$minutes min") },
+                        label = { Text(if (minutes == null) str(R.string.off) else str(R.string.minutes_short, minutes)) },
                     )
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Audio only", style = MaterialTheme.typography.titleSmall)
+                    Text(str(R.string.audio_only), style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "Turn the video track off",
+                        str(R.string.turn_the_video_track_off),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -872,10 +935,10 @@ internal fun nextResizeMode(mode: Int): Int =
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun resizeLabel(mode: Int): String = when (mode) {
-    AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Fill"
-    AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Zoom"
-    AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH -> "Fixed width"
-    else -> "Fit"
+    AspectRatioFrameLayout.RESIZE_MODE_FILL -> str(R.string.fill)
+    AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> str(R.string.zoom)
+    AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH -> str(R.string.fixed_width)
+    else -> str(R.string.fit)
 }
 
 private fun Player.seekLimit(): Long =

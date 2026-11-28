@@ -1,5 +1,7 @@
 package com.torapp.ui.screens
 
+import com.torapp.R
+import com.torapp.i18n.str
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -102,6 +104,7 @@ import com.torapp.ui.SourceStatus
 import com.torapp.ui.components.DebridActionDialog
 import com.torapp.ui.components.Dot
 import com.torapp.ui.components.EmptyState
+import com.torapp.ui.components.focusOutline
 import com.torapp.ui.components.PageHeader
 import com.torapp.ui.components.MediaInfoPanel
 import com.torapp.ui.components.rememberMediaInfo
@@ -166,9 +169,9 @@ fun SearchScreen(
             .find(text)?.value
         val value = match ?: text.trim()
         if (value.isNotEmpty() && viewModel.addMagnet(value)) {
-            onNotice("Added magnet")
+            onNotice(str(R.string.added_magnet))
         } else {
-            onNotice("No magnet or info hash on the clipboard")
+            onNotice(str(R.string.no_magnet_or_info_hash_on))
         }
     }
 
@@ -188,7 +191,7 @@ fun SearchScreen(
             Column {
                 PageHeader(
                     title = "TorApp",
-                    subtitle = "Curated torrents, on your device",
+                    subtitle = str(R.string.curated_torrents_on_your_device),
                     actions = {
                         IconButton(
                             onClick = {
@@ -197,13 +200,13 @@ fun SearchScreen(
                                 )
                             },
                         ) {
-                            Icon(Icons.Rounded.FileOpen, contentDescription = "Import .torrent file")
+                            Icon(Icons.Rounded.FileOpen, contentDescription = str(R.string.import_torrent_file))
                         }
                         IconButton(onClick = pasteMagnet) {
-                            Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste magnet")
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = str(R.string.paste_magnet))
                         }
                         IconButton(onClick = viewModel::refresh) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
+                            Icon(Icons.Rounded.Refresh, contentDescription = str(R.string.refresh))
                         }
                     },
                 )
@@ -214,12 +217,12 @@ fun SearchScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp),
-                    placeholder = { Text("Search movies, shows, games…") },
+                    placeholder = { Text(str(R.string.search_movies_shows_games)) },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (state.query.isNotEmpty()) {
                             IconButton(onClick = { viewModel.setQuery("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                                Icon(Icons.Rounded.Close, contentDescription = str(R.string.clear))
                             }
                         }
                     },
@@ -253,7 +256,7 @@ fun SearchScreen(
                             )
                         }
                         item(key = "clear-recent") {
-                            TextButton(onClick = viewModel::clearRecentSearches) { Text("Clear") }
+                            TextButton(onClick = viewModel::clearRecentSearches) { Text(str(R.string.clear)) }
                         }
                     }
                 }
@@ -318,13 +321,13 @@ fun SearchScreen(
                     }
                     AssistChip(
                         onClick = viewModel::cycleSort,
-                        label = { Text("Sort: ${sortLabel(state.sort)}") },
+                        label = { Text(str(R.string.sort, sortLabel(state.sort))) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, null, Modifier.size(18.dp)) },
                     )
                     FilterChip(
                         selected = state.hideDead,
                         onClick = viewModel::toggleHideDead,
-                        label = { Text("Alive only") },
+                        label = { Text(str(R.string.alive_only)) },
                         leadingIcon = { Icon(Icons.Rounded.Whatshot, null, Modifier.size(18.dp)) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -335,8 +338,8 @@ fun SearchScreen(
                         onClick = { showFilter = true },
                         label = {
                             Text(
-                                if (state.textFilter.isBlank()) "Filter"
-                                else "Filter: ${truncate(state.textFilter, 12)}",
+                                if (state.textFilter.isBlank()) str(R.string.filter)
+                                else str(R.string.filter_2, truncate(state.textFilter, 12)),
                             )
                         },
                         leadingIcon = { Icon(Icons.Rounded.FilterAlt, null, Modifier.size(18.dp)) },
@@ -356,9 +359,9 @@ fun SearchScreen(
                         Spacer(Modifier.height(14.dp))
                         Text(
                             text = if (state.submittedQuery.isBlank()) {
-                                "Loading the latest releases…"
+                                str(R.string.loading_the_latest_releases)
                             } else {
-                                "Searching ${state.done}/${state.total} sources…"
+                                str(R.string.searching_sources, state.done, state.total)
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -371,10 +374,9 @@ fun SearchScreen(
             results.isEmpty() && state.results.isNotEmpty() -> {
                 EmptyState(
                     icon = Icons.Rounded.SearchOff,
-                    title = "Nothing matches your filters",
-                    body = "${state.results.size} results are hidden by the category, " +
-                        "quality or text filter.",
-                    actionLabel = "Clear filters",
+                    title = str(R.string.nothing_matches_your_filters),
+                    body = str(R.string.results_hidden_by_the_category_quality, state.results.size),
+                    actionLabel = str(R.string.clear_filters),
                     onAction = {
                         viewModel.setCategory(SearchCategory.ALL)
                         viewModel.setQuality(QualityFilter.ANY)
@@ -388,23 +390,16 @@ fun SearchScreen(
                 val errors = state.perSource.count { it.value.error != null }
                 EmptyState(
                     icon = Icons.Rounded.SearchOff,
-                    title = if (state.submittedQuery.isBlank()) "Nothing new right now" else "No matches",
-                    body = buildString {
+                    title = if (state.submittedQuery.isBlank()) str(R.string.nothing_new_right_now) else str(R.string.no_matches),
+                    body = listOfNotNull(
                         if (state.submittedQuery.isBlank()) {
-                            append("The curated sources answered, but nothing came back.")
+                            str(R.string.the_curated_sources_answered_but_nothing)
                         } else {
-                            append("No results for \"")
-                            append(truncate(state.submittedQuery, 32))
-                            append("\".")
-                        }
-                        if (errors > 0) {
-                            append(" ")
-                            append(errors)
-                            append(if (errors == 1) " source is" else " sources are")
-                            append(" offline.")
-                        }
-                    },
-                    actionLabel = "Try again",
+                            str(R.string.no_results_for, truncate(state.submittedQuery, 32))
+                        },
+                        if (errors > 0) str(R.string.sources_offline, errors) else null,
+                    ).joinToString(" "),
+                    actionLabel = str(R.string.try_again),
                     onAction = viewModel::refresh,
                 )
             }
@@ -420,8 +415,8 @@ fun SearchScreen(
                         ResultCard(
                             result = result,
                             added = when (hash) {
-                                in queuedIds -> "In downloads"
-                                in libraryIds -> "In library"
+                                in queuedIds -> str(R.string.in_downloads)
+                                in libraryIds -> str(R.string.in_library)
                                 else -> null
                             },
                             canDownload = hash !in queuedIds,
@@ -429,7 +424,7 @@ fun SearchScreen(
                             onClick = { selected = result },
                             onDownload = {
                                 viewModel.addDownload(result)
-                                onNotice("Added: ${truncate(cleanText(result.name), 40)}")
+                                onNotice(str(R.string.added, truncate(cleanText(result.name), 40)))
                             },
                         )
                     }
@@ -449,7 +444,7 @@ fun SearchScreen(
                 onDownload = {
                     viewModel.addDownload(result)
                     selected = null
-                    onNotice("Added: ${truncate(cleanText(result.name), 40)}")
+                    onNotice(str(R.string.added, truncate(cleanText(result.name), 40)))
                 },
                 onChooseFiles = {
                     onChooseFiles(result)
@@ -457,7 +452,7 @@ fun SearchScreen(
                 },
                 onCopy = {
                     copyText(context, result.magnet)
-                    onNotice("Magnet copied")
+                    onNotice(str(R.string.magnet_copied))
                 },
                 onDebrid = { debridResult = result },
                 debridEnabled = debridEnabled,
@@ -497,17 +492,17 @@ fun SearchScreen(
     if (showFilter) {
         AlertDialog(
             onDismissRequest = { showFilter = false },
-            title = { Text("Filter results") },
+            title = { Text(str(R.string.filter_results)) },
             text = {
                 OutlinedTextField(
                     value = state.textFilter,
                     onValueChange = viewModel::setTextFilter,
-                    placeholder = { Text("Words in the title") },
+                    placeholder = { Text(str(R.string.words_in_the_title)) },
                     singleLine = true,
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showFilter = false }) { Text("Done") }
+                TextButton(onClick = { showFilter = false }) { Text(str(R.string.done)) }
             },
             dismissButton = {
                 TextButton(
@@ -515,7 +510,7 @@ fun SearchScreen(
                         viewModel.setTextFilter("")
                         showFilter = false
                     },
-                ) { Text("Clear") }
+                ) { Text(str(R.string.clear)) }
             },
         )
     }
@@ -538,14 +533,16 @@ private fun SearchStatusRow(
         if (state.loading) {
             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
             Text(
-                text = "Searching ${state.done}/${state.total}",
+                text = str(R.string.searching_2, state.done, state.total),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             Text(
-                text = "$resultCount result${if (resultCount == 1) "" else "s"}" +
-                    if (errors > 0) " · $errors down" else "",
+                text = listOfNotNull(
+                    str(R.string.results, resultCount),
+                    if (errors > 0) str(R.string.sources_offline, errors) else null,
+                ).joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -596,7 +593,9 @@ private fun ResultCard(
 ) {
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusOutline(MaterialTheme.shapes.large),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = MaterialTheme.shapes.large,
     ) {
@@ -657,7 +656,7 @@ private fun ResultCard(
                 ) {
                     Icon(
                         if (added != null) Icons.Rounded.Check else Icons.Rounded.Download,
-                        contentDescription = added ?: "Download",
+                        contentDescription = added ?: str(R.string.download),
                     )
                 }
             }
@@ -707,15 +706,15 @@ private fun ResultDetail(
             }
             StatPill(
                 Icons.Rounded.People,
-                "${formatCount(result.seeders)} seeders · ${formatCount(result.leechers)} leechers",
+                str(R.string.seeders_leechers, formatCount(result.seeders), formatCount(result.leechers)),
                 tint = if (result.seeders > 0) Good else MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            result.numFiles?.let { StatPill(Icons.AutoMirrored.Rounded.InsertDriveFile, "$it files") }
+            result.numFiles?.let { StatPill(Icons.AutoMirrored.Rounded.InsertDriveFile, str(R.string.files_2, it)) }
         }
         rememberMediaInfo(result.name)?.let { MediaInfoPanel(it) }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text(
-            text = "Info hash",
+            text = str(R.string.info_hash),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -726,7 +725,7 @@ private fun ResultDetail(
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text = "Magnet",
+            text = str(R.string.magnet),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -743,12 +742,12 @@ private fun ResultDetail(
             Button(onClick = onDownload, modifier = Modifier.weight(1f)) {
                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Download")
+                Text(str(R.string.download))
             }
             OutlinedButton(onClick = onCopy) {
                 Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(8.dp))
-                Text("Copy")
+                Text(str(R.string.copy))
             }
         }
         OutlinedButton(
@@ -757,7 +756,7 @@ private fun ResultDetail(
         ) {
             Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(8.dp))
-            Text("Choose files before download")
+            Text(str(R.string.choose_files_before_download))
         }
         if (release.episode != null) {
             OutlinedButton(
@@ -767,7 +766,7 @@ private fun ResultDetail(
                 Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(8.dp))
                 Text(
-                    "Download new episodes after " +
+                    str(R.string.download_new_episodes_after) +
                         episodeLabel(release.season, release.episode),
                 )
             }
@@ -779,7 +778,7 @@ private fun ResultDetail(
             ) {
                 Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(8.dp))
-                Text("Debrid: stream or download")
+                Text(str(R.string.debrid_stream_or_download))
             }
         }
         Spacer(Modifier.height(20.dp))
@@ -787,11 +786,11 @@ private fun ResultDetail(
 }
 
 private fun SearchCategory.label(): String = when (this) {
-    SearchCategory.ALL -> "All"
-    SearchCategory.GAMES -> "Games"
-    SearchCategory.MOVIES -> "Movies"
+    SearchCategory.ALL -> str(R.string.all)
+    SearchCategory.GAMES -> str(R.string.games)
+    SearchCategory.MOVIES -> str(R.string.movies)
     SearchCategory.TV -> "TV"
-    SearchCategory.ANIME -> "Anime"
+    SearchCategory.ANIME -> str(R.string.anime)
 }
 
 private fun copyText(context: Context, text: String) {

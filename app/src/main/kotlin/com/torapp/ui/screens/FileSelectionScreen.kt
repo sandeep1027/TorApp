@@ -1,5 +1,7 @@
 package com.torapp.ui.screens
 
+import com.torapp.R
+import com.torapp.i18n.str
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,12 +64,12 @@ fun FileSelectionScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = str(R.string.back))
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("Choose files", style = MaterialTheme.typography.titleLarge)
+                Text(str(R.string.choose_files), style = MaterialTheme.typography.titleLarge)
                 Text(
-                    text = detail?.name ?: "Waiting for torrent metadata…",
+                    text = detail?.name ?: str(R.string.waiting_for_torrent_metadata),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -89,9 +91,9 @@ fun FileSelectionScreen(
                     Spacer(Modifier.height(12.dp))
                     Text(
                         text = if (state.missing) {
-                            "Metadata is not available yet."
+                            str(R.string.metadata_is_not_available_yet)
                         } else {
-                            "Fetching metadata from peers…"
+                            str(R.string.fetching_metadata_from_peers)
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -101,8 +103,8 @@ fun FileSelectionScreen(
         } else if (detail.files.isEmpty()) {
             EmptyState(
                 icon = Icons.Rounded.VideoLibrary,
-                title = "No files yet",
-                body = "The file list appears when the torrent metadata arrives.",
+                title = str(R.string.no_files_yet),
+                body = str(R.string.the_file_list_appears_when_the),
             )
         } else {
             val selectedSize = detail.files
@@ -117,11 +119,11 @@ fun FileSelectionScreen(
             ) {
                 OutlinedButton(
                     onClick = { picked = detail.files.map { it.index }.toSet() },
-                ) { Text("All") }
-                OutlinedButton(onClick = { picked = emptySet() }) { Text("None") }
+                ) { Text(str(R.string.all)) }
+                OutlinedButton(onClick = { picked = emptySet() }) { Text(str(R.string.none)) }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "${formatBytes(selectedSize)} selected",
+                    text = str(R.string.selected, formatBytes(selectedSize)),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -170,7 +172,7 @@ fun FileSelectionScreen(
             ) {
                 Icon(Icons.Rounded.Download, contentDescription = null)
                 Spacer(Modifier.height(0.dp))
-                Text("  Start download (${selected.size} files)")
+                Text(str(R.string.start_download_files, selected.size))
             }
         }
     }

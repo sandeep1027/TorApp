@@ -8,6 +8,7 @@ class TorApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.torapp.i18n.initStrings(this)
         container = AppContainer(this)
         container.start()
     }

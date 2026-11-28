@@ -1,5 +1,7 @@
 package com.torapp.ui.screens
 
+import com.torapp.R
+import com.torapp.i18n.str
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,6 +38,7 @@ import com.torapp.core.media.Show
 import com.torapp.core.media.episodeLabel
 import com.torapp.ui.components.MediaInfoDialog
 import com.torapp.ui.components.Poster
+import com.torapp.ui.components.focusOutline
 import com.torapp.ui.components.VideoThumbnail
 import com.torapp.ui.components.rememberMediaInfo
 import java.io.File
@@ -62,7 +65,7 @@ internal fun LazyListScope.showItems(
         show.seasons.forEach { (season, episodes) ->
             item(key = "season|${show.key}|$season") {
                 Text(
-                    "Season $season",
+                    str(R.string.season, season),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(start = 8.dp, top = 4.dp),
@@ -89,7 +92,9 @@ private fun ShowCard(show: Show, watchedCount: Int, expanded: Boolean, onToggle:
     var about by remember { mutableStateOf(false) }
     Card(
         onClick = onToggle,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusOutline(MaterialTheme.shapes.large),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = MaterialTheme.shapes.large,
     ) {
@@ -121,14 +126,14 @@ private fun ShowCard(show: Show, watchedCount: Int, expanded: Boolean, onToggle:
                 )
                 val count = show.episodes.size
                 Text(
-                    "$count episode${if (count == 1) "" else "s"} · $watchedCount watched",
+                    str(R.string.episodes_watched, count, watchedCount),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Icon(
                 if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                contentDescription = if (expanded) "Hide episodes" else "Show episodes",
+                contentDescription = if (expanded) str(R.string.hide_episodes) else str(R.string.show_episodes),
             )
         }
     }
@@ -145,6 +150,7 @@ private fun EpisodeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .focusOutline(RoundedCornerShape(10.dp))
             .clickable(onClick = onPlay)
             .padding(start = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -158,7 +164,7 @@ private fun EpisodeRow(
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                episode.episode?.let { episodeLabel(episode.season, it) } ?: "Episode",
+                episode.episode?.let { episodeLabel(episode.season, it) } ?: str(R.string.episode),
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
@@ -172,7 +178,7 @@ private fun EpisodeRow(
         IconButton(onClick = { onWatched(!watched) }) {
             Icon(
                 if (watched) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                contentDescription = if (watched) "Watched" else "Not watched",
+                contentDescription = if (watched) str(R.string.watched) else str(R.string.not_watched),
                 tint = if (watched) {
                     MaterialTheme.colorScheme.primary
                 } else {

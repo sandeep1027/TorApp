@@ -1,5 +1,6 @@
 package com.torapp.service
 
+import com.torapp.i18n.str
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -34,7 +35,11 @@ class DownloadService : Service() {
             this,
             NOTIFICATION_ID,
             buildNotification(emptyList()),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            },
         )
         val repository = (application as TorApp).container.repository
         scope.launch {
@@ -57,6 +62,11 @@ class DownloadService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /** The system requires a prompt stop if it ever imposes a time limit. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopSelf()
+    }
+
     override fun onDestroy() {
         cancelChildNotifications()
         scope.cancel()
@@ -71,16 +81,16 @@ class DownloadService : Service() {
         val percent = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else 0
         val speed = active.sumOf { it.speed }
         val text = when {
-            active.isEmpty() && queued > 0 -> "$queued queued"
-            active.isEmpty() -> "Starting…"
+            active.isEmpty() && queued > 0 -> str(R.string.queued, queued)
+            active.isEmpty() -> str(R.string.starting_2)
             else -> buildString {
-                append(active.size).append(if (active.size == 1) " download" else " downloads")
+                append(str(R.string.downloading, active.size))
                 formatBytesPerSec(speed).takeIf { it.isNotEmpty() }?.let { append(" · ").append(it) }
             }
         }
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle("TorApp downloads")
+            .setContentTitle(str(R.string.torapp_downloads))
             .setContentText(text)
             .setContentIntent(NotificationHelper.openIntent(this, "downloads", 0))
             .setGroup(GROUP)
@@ -88,12 +98,12 @@ class DownloadService : Service() {
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
             .addAction(
                 android.R.drawable.ic_media_pause,
-                "Pause all",
+                str(R.string.pause_all),
                 NotificationHelper.action(this, DownloadActionReceiver.ACTION_PAUSE_ALL),
             )
             .addAction(
                 android.R.drawable.ic_media_play,
-                "Resume all",
+                str(R.string.resume_all),
                 NotificationHelper.action(this, DownloadActionReceiver.ACTION_RESUME_ALL),
             )
             .setOngoing(true)
@@ -139,7 +149,7 @@ class DownloadService : Service() {
                 if (active) {
                     "${record.progress}% · ${formatBytesPerSec(record.speed)}"
                 } else {
-                    "Queued"
+                    str(R.string.queued_2)
                 },
             )
             .setContentIntent(
@@ -159,20 +169,20 @@ class DownloadService : Service() {
             builder.setProgress(100, record.progress, false)
             builder.addAction(
                 android.R.drawable.ic_media_pause,
-                "Pause",
+                str(R.string.pause),
                 NotificationHelper.action(this, DownloadActionReceiver.ACTION_PAUSE, record.id),
             )
         } else {
             builder.setProgress(0, 0, true)
             builder.addAction(
                 android.R.drawable.ic_media_play,
-                "Resume",
+                str(R.string.resume),
                 NotificationHelper.action(this, DownloadActionReceiver.ACTION_RESUME, record.id),
             )
         }
         builder.addAction(
             android.R.drawable.ic_menu_close_clear_cancel,
-            "Cancel",
+            str(R.string.cancel),
             NotificationHelper.action(this, DownloadActionReceiver.ACTION_CANCEL, record.id),
         )
         runCatching {
@@ -194,10 +204,10 @@ class DownloadService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Downloads",
+            str(R.string.downloads),
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Torrent download progress"
+            description = str(R.string.torrent_download_progress)
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
