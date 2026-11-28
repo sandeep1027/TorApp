@@ -350,7 +350,6 @@
     <string name="anime">Anime</string>
     <string name="export_folder_selected">Dossier d\'exportation choisi</string>
     <string name="tune_the_client_and_where_files">Réglez le client et l\'emplacement des fichiers</string>
-    <string name="appearance">Apparence</string>
     <string name="theme">Thème</string>
     <string name="preferred_player">Lecteur préféré</string>
     <string name="external_player">Lecteur externe</string>
@@ -436,7 +435,6 @@
     <string name="automatic_cleanup_disabled">Nettoyage automatique désactivé</string>
     <string name="cleanup_set_to_days">Nettoyage réglé sur %1$s jours</string>
     <string name="clean_now">Nettoyer maintenant</string>
-    <string name="watchlist_backup">Suivi et sauvegarde</string>
     <string name="watchlist_rss">Suivi et RSS</string>
     <string name="include_keys_in_backup">Inclure les clés dans la sauvegarde</string>
     <string name="writes_api_keys_and_tokens_into">Écrit les clés et jetons en clair dans le fichier.</string>
@@ -553,7 +551,6 @@
     <string name="waiting_vpn">En attente du VPN</string>
     <string name="vpn_only">VPN uniquement</string>
     <string name="vpn_only_explained">Les torrents et les téléchargements ne circulent que lorsqu’un VPN est connecté. Les recherches et les affiches ne sont pas bloquées.</string>
-    <string name="statistics_and_diagnostics">Statistiques et diagnostic</string>
     <string name="statistics">Statistiques</string>
     <string name="crash_report">Rapport de plantage</string>
     <string name="crash_report_subject">Rapport de plantage TorApp</string>
@@ -589,4 +586,14 @@
     <string name="direct_downloads">Téléchargements directs</string>
     <string name="reset_statistics">Réinitialiser les statistiques</string>
     <string name="reset_statistics_question">Les compteurs de données repartent de zéro. Vos fichiers ne sont pas touchés.</string>
+    <string name="appearance_and_player">Apparence et lecteur</string>
+    <string name="network_and_search">Réseau et recherche</string>
+    <string name="online_services">Services en ligne</string>
+    <string name="backup_and_tools">Sauvegarde et outils</string>
+    <string name="backup_and_tools_summary">Suivi, sauvegarde, statistiques, plantages</string>
+    <string name="no_transfer_limits">Aucune limite de réseau ou de charge</string>
+    <string name="nothing_set_up">Rien de configuré</string>
+    <string name="of_on">%1$s sur %2$s activées</string>
+    <string name="expand">Développer</string>
+    <string name="collapse">Réduire</string>
 </resources>

@@ -351,7 +351,6 @@
     <string name="anime">Anime</string>
     <string name="export_folder_selected">Export folder selected</string>
     <string name="tune_the_client_and_where_files">Tune the client and where files land</string>
-    <string name="appearance">Appearance</string>
     <string name="theme">Theme</string>
     <string name="preferred_player">Preferred player</string>
     <string name="external_player">External player</string>
@@ -437,7 +436,6 @@
     <string name="automatic_cleanup_disabled">Automatic cleanup disabled</string>
     <string name="cleanup_set_to_days">Cleanup set to %1$s days</string>
     <string name="clean_now">Clean now</string>
-    <string name="watchlist_backup">Watchlist &amp; backup</string>
     <string name="watchlist_rss">Watchlist &amp; RSS</string>
     <string name="include_keys_in_backup">Include keys in backup</string>
     <string name="writes_api_keys_and_tokens_into">Writes API keys and tokens into the file as plain text.</string>
@@ -554,7 +552,6 @@
     <string name="waiting_vpn">Waiting for VPN</string>
     <string name="vpn_only">VPN only</string>
     <string name="vpn_only_explained">Torrents and downloads move only while a VPN is connected. Searches and posters are not blocked.</string>
-    <string name="statistics_and_diagnostics">Statistics and diagnostics</string>
     <string name="statistics">Statistics</string>
     <string name="crash_report">Crash report</string>
     <string name="crash_report_subject">TorApp crash report</string>
@@ -590,4 +587,14 @@
     <string name="direct_downloads">Direct downloads</string>
     <string name="reset_statistics">Reset statistics</string>
     <string name="reset_statistics_question">The data counts start again from zero. Your files are not touched.</string>
+    <string name="appearance_and_player">Appearance and player</string>
+    <string name="network_and_search">Network and search</string>
+    <string name="online_services">Online services</string>
+    <string name="backup_and_tools">Backup and tools</string>
+    <string name="backup_and_tools_summary">Watchlist, backup, statistics, crash report</string>
+    <string name="no_transfer_limits">No network or charging limits</string>
+    <string name="nothing_set_up">Nothing set up</string>
+    <string name="of_on">%1$s of %2$s on</string>
+    <string name="expand">Expand</string>
+    <string name="collapse">Collapse</string>
 </resources>

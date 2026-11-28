@@ -10,7 +10,16 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +33,16 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.torapp.ui.components.TMDB_NOTICE
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -63,9 +81,10 @@ import com.torapp.data.label
 import com.torapp.stream.ExternalPlayer
 import com.torapp.ui.SettingsViewModel
 import com.torapp.ui.components.PageHeader
-import com.torapp.ui.components.SectionCard
+import com.torapp.ui.components.focusOutline
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -158,15 +177,61 @@ fun SettingsScreen(
         mutableStateOf(settings.seedTimeLimitMinutes.takeIf { it > 0 }?.toString().orEmpty())
     }
 
+    // Only one group is open at a time, so the page stays short.
+    var openGroup by rememberSaveable { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    fun toggle(key: String, index: Int) {
+        openGroup = if (openGroup == key) "" else key
+        if (openGroup.isEmpty()) return
+        scope.launch {
+            // Bring the group to the top once it has grown.
+            delay(GROUP_ANIMATION_MILLIS)
+            listState.animateScrollToItem(index)
+        }
+    }
+
+    val playerName = str(
+        if (settings.playerPreference == PlayerPreference.BUILT_IN) {
+            R.string.built_in
+        } else {
+            R.string.external_player
+        },
+    )
+    val lookSummary = "${settings.theme.label()} · $playerName"
+    val downloadsSummary = listOfNotNull(
+        if (settings.maxDownloads == 0) {
+            str(R.string.unlimited)
+        } else {
+            str(R.string.at_a_time, settings.maxDownloads)
+        },
+        str(R.string.keep_seeding).takeIf { settings.keepSeeding },
+    ).joinToString(" · ")
+    val networkSummary = listOfNotNull(
+        str(R.string.wi_fi_only).takeIf { settings.wifiOnly },
+        str(R.string.charging_only).takeIf { settings.chargingOnly },
+        str(R.string.vpn_only).takeIf { settings.vpnOnly },
+    ).joinToString(" · ").ifEmpty { str(R.string.no_transfer_limits) }
+    val servicesSummary = listOfNotNull(
+        "Debrid".takeIf { settings.debridEnabled },
+        "OpenSubtitles".takeIf { settings.subtitleApiKey.isNotBlank() },
+        "TMDB".takeIf { settings.tmdbKey.isNotBlank() },
+    ).joinToString(" · ").ifEmpty { str(R.string.nothing_set_up) }
+    val notificationsOn = listOf(
+        settings.downloadNotifications,
+        settings.completionNotifications,
+        settings.watchlistNotifications,
+        settings.playbackNotifications,
+    ).count { it }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
+        state = listState,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 20.dp,
-            end = 20.dp,
             top = 0.dp,
             bottom = 28.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             PageHeader(
@@ -176,7 +241,13 @@ fun SettingsScreen(
         }
 
         item {
-            SectionCard(str(R.string.appearance)) {
+            SettingsGroup(
+                icon = Icons.Rounded.Palette,
+                title = str(R.string.appearance_and_player),
+                summary = lookSummary,
+                open = openGroup == "look",
+                onToggle = { toggle("look", 1) },
+            ) {
                 Text(
                     text = str(R.string.theme),
                     style = MaterialTheme.typography.bodyMedium,
@@ -195,11 +266,7 @@ fun SettingsScreen(
                         )
                     }
                 }
-            }
-        }
-
-        item {
-            SectionCard(str(R.string.player)) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
                     text = str(R.string.preferred_player),
                     style = MaterialTheme.typography.titleMedium,
@@ -266,82 +333,13 @@ fun SettingsScreen(
         }
 
         item {
-            SectionCard(str(R.string.debrid_2)) {
-                Text(
-                    text = str(R.string.optional_provider_support_off_by_default),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SettingSwitch(
-                    title = str(R.string.enable_debrid),
-                    subtitle = str(R.string.show_the_debrid_action_and_allow),
-                    checked = settings.debridEnabled,
-                    onChange = viewModel::setDebridEnabled,
-                )
-                if (settings.debridEnabled) {
-                    SettingSwitch(
-                        title = str(R.string.cached_only),
-                        subtitle = str(R.string.reject_torrents_that_the_provider_has),
-                        checked = settings.debridCachedOnly,
-                        onChange = viewModel::setDebridCachedOnly,
-                    )
-                    OutlinedTextField(
-                        value = torboxToken,
-                        onValueChange = { torboxToken = it },
-                        label = { Text(str(R.string.torbox_api_key)) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = realDebridToken,
-                        onValueChange = { realDebridToken = it },
-                        label = { Text(str(R.string.real_debrid_api_token)) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                viewModel.setTorboxToken(torboxToken)
-                                viewModel.setRealDebridToken(realDebridToken)
-                                onNotice(str(R.string.debrid_tokens_saved))
-                            },
-                        ) { Text(str(R.string.save_tokens)) }
-                        TextButton(
-                            onClick = {
-                                torboxToken = ""
-                                realDebridToken = ""
-                                viewModel.setTorboxToken("")
-                                viewModel.setRealDebridToken("")
-                                onNotice(str(R.string.debrid_tokens_cleared))
-                            },
-                        ) { Text(str(R.string.clear)) }
-                    }
-                    Text(
-                        text = str(R.string.tokens_are_stored_encrypted_on_this),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (settings.torboxToken.isNotBlank()) {
-                        DebridAccountRow(debrid, DebridProvider.TORBOX)
-                    }
-                    if (settings.realDebridToken.isNotBlank()) {
-                        DebridAccountRow(debrid, DebridProvider.REAL_DEBRID)
-                    }
-                } else {
-                    Text(
-                        text = str(R.string.enable_debrid_to_add_api_keys),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        item {
-            SectionCard(str(R.string.downloads)) {
+            SettingsGroup(
+                icon = Icons.Rounded.Download,
+                title = str(R.string.downloads),
+                summary = downloadsSummary,
+                open = openGroup == "downloads",
+                onToggle = { toggle("downloads", 2) },
+            ) {
                 Text(
                     text = str(R.string.concurrent_downloads),
                     style = MaterialTheme.typography.titleMedium,
@@ -414,6 +412,29 @@ fun SettingsScreen(
                     )
                 }
                 SettingSwitch(
+                    title = str(R.string.sequential_download),
+                    subtitle = str(R.string.fetch_pieces_in_order_so_media),
+                    checked = settings.sequentialDownload,
+                    onChange = viewModel::setSequential,
+                )
+                SettingSwitch(
+                    title = str(R.string.keep_seeding),
+                    subtitle = str(R.string.keep_sharing_a_torrent_after_it),
+                    checked = settings.keepSeeding,
+                    onChange = viewModel::setKeepSeeding,
+                )
+            }
+        }
+
+        item {
+            SettingsGroup(
+                icon = Icons.Rounded.Wifi,
+                title = str(R.string.network_and_search),
+                summary = networkSummary,
+                open = openGroup == "network",
+                onToggle = { toggle("network", 3) },
+            ) {
+                SettingSwitch(
                     title = str(R.string.wi_fi_only),
                     subtitle = str(R.string.pause_torrent_traffic_when_not_on),
                     checked = settings.wifiOnly,
@@ -432,18 +453,58 @@ fun SettingsScreen(
                     onChange = viewModel::setVpnOnly,
                 )
                 SettingSwitch(
-                    title = str(R.string.sequential_download),
-                    subtitle = str(R.string.fetch_pieces_in_order_so_media),
-                    checked = settings.sequentialDownload,
-                    onChange = viewModel::setSequential,
-                )
-                SettingSwitch(
-                    title = str(R.string.keep_seeding),
-                    subtitle = str(R.string.keep_sharing_a_torrent_after_it),
-                    checked = settings.keepSeeding,
-                    onChange = viewModel::setKeepSeeding,
+                    title = str(R.string.alive_only_by_default),
+                    subtitle = str(R.string.hide_rows_with_zero_seeders_where),
+                    checked = settings.hideDead,
+                    onChange = viewModel::setHideDead,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                GroupHeading(str(R.string.extra_trackers))
+                Text(
+                    text = str(R.string.added_to_every_magnet_alongside_the),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = trackerText,
+                    onValueChange = { trackerText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(str(R.string.comma_or_space_separated)) },
+                    placeholder = { Text("udp://tracker.example:6969/announce") },
+                    minLines = 2,
+                    maxLines = 4,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            viewModel.setTrackers(trackerText)
+                            onNotice(str(R.string.trackers_saved))
+                        },
+                    ) { Text(str(R.string.save)) }
+                    Text(
+                        text = if (settings.trackers.isEmpty()) {
+                            str(R.string.none_saved)
+                        } else {
+                            str(R.string.saved_count, settings.trackers.size)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsGroup(
+                icon = Icons.Rounded.Folder,
+                title = str(R.string.storage),
+                summary = str(R.string.used_free, formatBytes(storageUsed), formatBytes(storageFree)),
+                open = openGroup == "storage",
+                onToggle = { toggle("storage", 4) },
+            ) {
                 Text(
                     text = str(R.string.download_folder),
                     style = MaterialTheme.typography.titleMedium,
@@ -520,90 +581,117 @@ fun SettingsScreen(
                         }
                     }
                 }
-            }
-        }
-
-        item {
-            SectionCard(str(R.string.search)) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingSwitch(
-                    title = str(R.string.alive_only_by_default),
-                    subtitle = str(R.string.hide_rows_with_zero_seeders_where),
-                    checked = settings.hideDead,
-                    onChange = viewModel::setHideDead,
-                )
-            }
-        }
-
-        item {
-            SectionCard(str(R.string.extra_trackers)) {
-                Text(
-                    text = str(R.string.added_to_every_magnet_alongside_the),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    title = str(R.string.delete_after_watching),
+                    subtitle = str(R.string.remove_the_files_when_playback_reaches),
+                    checked = settings.autoDeleteWatched,
+                    onChange = viewModel::setAutoDeleteWatched,
                 )
                 OutlinedTextField(
-                    value = trackerText,
-                    onValueChange = { trackerText = it },
+                    value = cleanupDays,
+                    onValueChange = { cleanupDays = it.filter(Char::isDigit).take(4) },
+                    label = { Text(str(R.string.delete_finished_older_than_days)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text(str(R.string.comma_or_space_separated)) },
-                    placeholder = { Text("udp://tracker.example:6969/announce") },
-                    minLines = 2,
-                    maxLines = 4,
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Button(
-                        onClick = {
-                            viewModel.setTrackers(trackerText)
-                            onNotice(str(R.string.trackers_saved))
-                        },
-                    ) { Text(str(R.string.save)) }
-                    Text(
-                        text = if (settings.trackers.isEmpty()) {
-                            str(R.string.none_saved)
-                        } else {
-                            str(R.string.saved_count, settings.trackers.size)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        val days = cleanupDays.toIntOrNull() ?: 0
+                        viewModel.setCleanupDays(days)
+                        onNotice(if (days == 0) str(R.string.automatic_cleanup_disabled) else str(R.string.cleanup_set_to_days, days))
+                    }) { Text(str(R.string.save)) }
+                    Button(onClick = {
+                        val days = cleanupDays.toIntOrNull() ?: 0
+                        viewModel.setCleanupDays(days)
+                        onCleanupHistory(days)
+                    }) { Text(str(R.string.clean_now)) }
                 }
             }
         }
 
         item {
-            SectionCard(str(R.string.notifications)) {
-                SettingSwitch(
-                    title = str(R.string.download_progress),
-                    subtitle = str(R.string.per_download_notifications_with_pause_resume),
-                    checked = settings.downloadNotifications,
-                    onChange = viewModel::setDownloadNotifications,
+            SettingsGroup(
+                icon = Icons.Rounded.Cloud,
+                title = str(R.string.online_services),
+                summary = servicesSummary,
+                open = openGroup == "services",
+                onToggle = { toggle("services", 5) },
+            ) {
+                GroupHeading(str(R.string.debrid_2))
+                Text(
+                    text = str(R.string.optional_provider_support_off_by_default),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 SettingSwitch(
-                    title = str(R.string.completed_downloads),
-                    subtitle = str(R.string.notify_when_a_download_finishes),
-                    checked = settings.completionNotifications,
-                    onChange = viewModel::setCompletionNotifications,
+                    title = str(R.string.enable_debrid),
+                    subtitle = str(R.string.show_the_debrid_action_and_allow),
+                    checked = settings.debridEnabled,
+                    onChange = viewModel::setDebridEnabled,
                 )
-                SettingSwitch(
-                    title = str(R.string.watchlist_matches),
-                    subtitle = str(R.string.notify_when_a_watch_rule_adds),
-                    checked = settings.watchlistNotifications,
-                    onChange = viewModel::setWatchlistNotifications,
-                )
-                SettingSwitch(
-                    title = str(R.string.background_playback),
-                    subtitle = str(R.string.show_playback_controls_while_torapp_is),
-                    checked = settings.playbackNotifications,
-                    onChange = viewModel::setPlaybackNotifications,
-                )
-            }
-        }
-
-        item {
-            SectionCard(str(R.string.subtitles)) {
+                if (settings.debridEnabled) {
+                    SettingSwitch(
+                        title = str(R.string.cached_only),
+                        subtitle = str(R.string.reject_torrents_that_the_provider_has),
+                        checked = settings.debridCachedOnly,
+                        onChange = viewModel::setDebridCachedOnly,
+                    )
+                    OutlinedTextField(
+                        value = torboxToken,
+                        onValueChange = { torboxToken = it },
+                        label = { Text(str(R.string.torbox_api_key)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = realDebridToken,
+                        onValueChange = { realDebridToken = it },
+                        label = { Text(str(R.string.real_debrid_api_token)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                viewModel.setTorboxToken(torboxToken)
+                                viewModel.setRealDebridToken(realDebridToken)
+                                onNotice(str(R.string.debrid_tokens_saved))
+                            },
+                        ) { Text(str(R.string.save_tokens)) }
+                        TextButton(
+                            onClick = {
+                                torboxToken = ""
+                                realDebridToken = ""
+                                viewModel.setTorboxToken("")
+                                viewModel.setRealDebridToken("")
+                                onNotice(str(R.string.debrid_tokens_cleared))
+                            },
+                        ) { Text(str(R.string.clear)) }
+                    }
+                    Text(
+                        text = str(R.string.tokens_are_stored_encrypted_on_this),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (settings.torboxToken.isNotBlank()) {
+                        DebridAccountRow(debrid, DebridProvider.TORBOX)
+                    }
+                    if (settings.realDebridToken.isNotBlank()) {
+                        DebridAccountRow(debrid, DebridProvider.REAL_DEBRID)
+                    }
+                } else {
+                    Text(
+                        text = str(R.string.enable_debrid_to_add_api_keys),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                GroupHeading(str(R.string.subtitles))
                 Text(
                     str(R.string.opensubtitles_api_key),
                     style = MaterialTheme.typography.titleMedium,
@@ -651,11 +739,8 @@ fun SettingsScreen(
                         )
                     }
                 }
-            }
-        }
-
-        item {
-            SectionCard(str(R.string.posters_and_descriptions)) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                GroupHeading(str(R.string.posters_and_descriptions))
                 Text(
                     str(R.string.optional_with_your_own_free_tmdb),
                     style = MaterialTheme.typography.bodySmall,
@@ -694,43 +779,48 @@ fun SettingsScreen(
         }
 
         item {
-            SectionCard(str(R.string.storage)) {
-                Text(
-                    str(R.string.used_free, formatBytes(storageUsed), formatBytes(storageFree)),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            SettingsGroup(
+                icon = Icons.Rounded.Notifications,
+                title = str(R.string.notifications),
+                summary = str(R.string.of_on, notificationsOn, 4),
+                open = openGroup == "notifications",
+                onToggle = { toggle("notifications", 6) },
+            ) {
+                SettingSwitch(
+                    title = str(R.string.download_progress),
+                    subtitle = str(R.string.per_download_notifications_with_pause_resume),
+                    checked = settings.downloadNotifications,
+                    onChange = viewModel::setDownloadNotifications,
                 )
                 SettingSwitch(
-                    title = str(R.string.delete_after_watching),
-                    subtitle = str(R.string.remove_the_files_when_playback_reaches),
-                    checked = settings.autoDeleteWatched,
-                    onChange = viewModel::setAutoDeleteWatched,
+                    title = str(R.string.completed_downloads),
+                    subtitle = str(R.string.notify_when_a_download_finishes),
+                    checked = settings.completionNotifications,
+                    onChange = viewModel::setCompletionNotifications,
                 )
-                OutlinedTextField(
-                    value = cleanupDays,
-                    onValueChange = { cleanupDays = it.filter(Char::isDigit).take(4) },
-                    label = { Text(str(R.string.delete_finished_older_than_days)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                SettingSwitch(
+                    title = str(R.string.watchlist_matches),
+                    subtitle = str(R.string.notify_when_a_watch_rule_adds),
+                    checked = settings.watchlistNotifications,
+                    onChange = viewModel::setWatchlistNotifications,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        val days = cleanupDays.toIntOrNull() ?: 0
-                        viewModel.setCleanupDays(days)
-                        onNotice(if (days == 0) str(R.string.automatic_cleanup_disabled) else str(R.string.cleanup_set_to_days, days))
-                    }) { Text(str(R.string.save)) }
-                    Button(onClick = {
-                        val days = cleanupDays.toIntOrNull() ?: 0
-                        viewModel.setCleanupDays(days)
-                        onCleanupHistory(days)
-                    }) { Text(str(R.string.clean_now)) }
-                }
+                SettingSwitch(
+                    title = str(R.string.background_playback),
+                    subtitle = str(R.string.show_playback_controls_while_torapp_is),
+                    checked = settings.playbackNotifications,
+                    onChange = viewModel::setPlaybackNotifications,
+                )
             }
         }
 
         item {
-            SectionCard(str(R.string.watchlist_backup)) {
+            SettingsGroup(
+                icon = Icons.Rounded.Build,
+                title = str(R.string.backup_and_tools),
+                summary = str(R.string.backup_and_tools_summary),
+                open = openGroup == "tools",
+                onToggle = { toggle("tools", 7) },
+            ) {
                 Button(
                     onClick = onOpenWatchlist,
                     modifier = Modifier.fillMaxWidth(),
@@ -754,11 +844,7 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-        }
-
-        item {
-            SectionCard(str(R.string.statistics_and_diagnostics)) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 OutlinedButton(
                     onClick = onOpenStatistics,
                     modifier = Modifier.fillMaxWidth(),
@@ -768,12 +854,18 @@ fun SettingsScreen(
         }
 
         item {
-            SectionCard(str(R.string.about)) {
+            SettingsGroup(
+                icon = Icons.Rounded.Info,
+                title = str(R.string.about),
+                summary = "TorApp ${BuildConfig.VERSION_NAME}",
+                open = openGroup == "about",
+                onToggle = { toggle("about", 8) },
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    androidx.compose.material3.Icon(
+                    Icon(
                         Icons.Rounded.Info,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
@@ -808,6 +900,72 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+private const val GROUP_ANIMATION_MILLIS = 300L
+
+/** One row of the settings page, which opens to show its controls. */
+@Composable
+private fun SettingsGroup(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    open: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        // The page header brings its own side padding; match it.
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = MaterialTheme.shapes.large,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusOutline(MaterialTheme.shapes.large)
+                .clickable(
+                    onClickLabel = str(if (open) R.string.collapse else R.string.expand),
+                    onClick = onToggle,
+                )
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        AnimatedVisibility(visible = open) {
+            Column(
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = content,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GroupHeading(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
 }
 
 @Composable

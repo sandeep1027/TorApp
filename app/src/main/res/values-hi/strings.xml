@@ -350,7 +350,6 @@
     <string name="anime">एनीमे</string>
     <string name="export_folder_selected">निर्यात फ़ोल्डर चुना गया</string>
     <string name="tune_the_client_and_where_files">ऐप और फ़ाइलों की जगह तय करें</string>
-    <string name="appearance">दिखावट</string>
     <string name="theme">थीम</string>
     <string name="preferred_player">पसंदीदा प्लेयर</string>
     <string name="external_player">बाहरी प्लेयर</string>
@@ -436,7 +435,6 @@
     <string name="automatic_cleanup_disabled">स्वचालित सफ़ाई बंद</string>
     <string name="cleanup_set_to_days">सफ़ाई %1$s दिन पर सेट</string>
     <string name="clean_now">अभी साफ़ करें</string>
-    <string name="watchlist_backup">वॉचलिस्ट और बैकअप</string>
     <string name="watchlist_rss">वॉचलिस्ट और RSS</string>
     <string name="include_keys_in_backup">बैकअप में कुंजियाँ शामिल करें</string>
     <string name="writes_api_keys_and_tokens_into">कुंजियाँ और टोकन फ़ाइल में सादे टेक्स्ट में लिखे जाते हैं।</string>
@@ -553,7 +551,6 @@
     <string name="waiting_vpn">VPN का इंतज़ार</string>
     <string name="vpn_only">सिर्फ़ VPN पर</string>
     <string name="vpn_only_explained">टोरेंट और डाउनलोड सिर्फ़ VPN जुड़े होने पर चलते हैं। खोज और पोस्टर रोके नहीं जाते।</string>
-    <string name="statistics_and_diagnostics">आँकड़े और जाँच</string>
     <string name="statistics">आँकड़े</string>
     <string name="crash_report">क्रैश रिपोर्ट</string>
     <string name="crash_report_subject">TorApp क्रैश रिपोर्ट</string>
@@ -589,4 +586,14 @@
     <string name="direct_downloads">सीधे डाउनलोड</string>
     <string name="reset_statistics">आँकड़े रीसेट करें</string>
     <string name="reset_statistics_question">डेटा की गिनती शून्य से शुरू होगी। आपकी फ़ाइलें नहीं बदलेंगी।</string>
+    <string name="appearance_and_player">दिखावट और प्लेयर</string>
+    <string name="network_and_search">नेटवर्क और खोज</string>
+    <string name="online_services">ऑनलाइन सेवाएँ</string>
+    <string name="backup_and_tools">बैकअप और टूल</string>
+    <string name="backup_and_tools_summary">वॉचलिस्ट, बैकअप, आँकड़े, क्रैश रिपोर्ट</string>
+    <string name="no_transfer_limits">नेटवर्क या चार्जिंग की कोई सीमा नहीं</string>
+    <string name="nothing_set_up">कुछ सेट नहीं है</string>
+    <string name="of_on">%2$s में से %1$s चालू</string>
+    <string name="expand">खोलें</string>
+    <string name="collapse">बंद करें</string>
 </resources>
