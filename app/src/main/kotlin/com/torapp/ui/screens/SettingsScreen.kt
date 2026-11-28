@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.torapp.ui.components.TMDB_NOTICE
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.Button
@@ -69,16 +72,18 @@ fun SettingsScreen(
     debrid: DebridRepository,
     onNotice: (String) -> Unit,
     onOpenWatchlist: () -> Unit,
-    onExportBackup: (Uri) -> Unit,
+    /** The flag says whether to include API keys and tokens. */
+    onExportBackup: (Uri, Boolean) -> Unit,
     onImportBackup: (Uri) -> Unit,
     onCleanupHistory: (Int) -> Unit,
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val installedPlayers = remember(context) { ExternalPlayer.installed(context) }
+    var includeSecrets by rememberSaveable { mutableStateOf(false) }
     val backupExport = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri -> uri?.let(onExportBackup) }
+    ) { uri -> uri?.let { onExportBackup(it, includeSecrets) } }
     val backupImport = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> uri?.let(onImportBackup) }
@@ -125,6 +130,9 @@ fun SettingsScreen(
     }
     var subtitleApiKey by remember(settings.subtitleApiKey) {
         mutableStateOf(settings.subtitleApiKey)
+    }
+    var tmdbKey by remember(settings.tmdbKey) {
+        mutableStateOf(settings.tmdbKey)
     }
     var downloadLimit by remember(settings.downloadLimitKbps) {
         mutableStateOf(settings.downloadLimitKbps.takeIf { it > 0 }?.toString().orEmpty())
@@ -313,7 +321,7 @@ fun SettingsScreen(
                         ) { Text("Clear") }
                     }
                     Text(
-                        text = "Tokens are kept in this app's local preferences and are sent " +
+                        text = "Tokens are stored encrypted on this device and are sent " +
                             "only to the provider you choose for an action.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -597,6 +605,63 @@ fun SettingsScreen(
                         )
                     }) { Text("Get free key") }
                 }
+                SettingSwitch(
+                    title = "Fetch subtitles automatically",
+                    subtitle = "When a video has none in your language. Uses your key's daily allowance.",
+                    checked = settings.autoSubtitles,
+                    onChange = viewModel::setAutoSubtitles,
+                )
+                Text("Preferred language", style = MaterialTheme.typography.titleMedium)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(SUBTITLE_LANGUAGES, key = { it.first }) { (code, label) ->
+                        FilterChip(
+                            selected = settings.subtitleLanguage == code,
+                            onClick = { viewModel.setSubtitleLanguage(code) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            SectionCard("Posters and descriptions") {
+                Text(
+                    "Optional. With your own free TMDB key, the titles of films and series " +
+                        "in your library and in result details are sent to themoviedb.org " +
+                        "to fetch posters, descriptions and ratings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = tmdbKey,
+                    onValueChange = { tmdbKey = it },
+                    label = { Text("API key or read access token") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        viewModel.setTmdbKey(tmdbKey)
+                        onNotice(if (tmdbKey.isBlank()) "Posters turned off" else "TMDB key saved")
+                    }) { Text("Save") }
+                    OutlinedButton(onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://www.themoviedb.org/settings/api"),
+                                ),
+                            )
+                        }
+                    }) { Text("Get free key") }
+                }
+                Text(
+                    TMDB_NOTICE,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
@@ -642,6 +707,12 @@ fun SettingsScreen(
                     onClick = onOpenWatchlist,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Watchlist & RSS") }
+                SettingSwitch(
+                    title = "Include keys in backup",
+                    subtitle = "Writes API keys and tokens into the file as plain text.",
+                    checked = includeSecrets,
+                    onChange = { includeSecrets = it },
+                )
                 OutlinedButton(
                     onClick = { backupExport.launch("TorApp-backup-${System.currentTimeMillis()}.json") },
                     modifier = Modifier.fillMaxWidth(),
@@ -651,7 +722,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Import backup") }
                 Text(
-                    "Backups include queue, history, settings and debrid tokens. Keep the file private.",
+                    "Backups include the queue, history and settings. Keys already on this device are kept when you restore.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -779,6 +850,21 @@ private fun SettingSwitch(
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }
+
+private val SUBTITLE_LANGUAGES = listOf(
+    "en" to "English",
+    "es" to "Spanish",
+    "fr" to "French",
+    "de" to "German",
+    "it" to "Italian",
+    "pt" to "Portuguese",
+    "hi" to "Hindi",
+    "ta" to "Tamil",
+    "ar" to "Arabic",
+    "ja" to "Japanese",
+    "ko" to "Korean",
+    "zh" to "Chinese",
+)
 
 private fun ThemeMode.label(): String = when (this) {
     ThemeMode.SYSTEM -> "System"

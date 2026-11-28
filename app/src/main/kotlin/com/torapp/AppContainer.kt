@@ -30,6 +30,7 @@ class AppContainer(context: Context) {
     val settings = SettingsStore(appContext)
     val resume = ResumeStore(appContext)
     val searchHistory = SearchHistory(appContext)
+    val trackMemory = com.torapp.data.TrackMemory(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val fetcher = RetryingHttpFetcher(OkHttpHttpFetcher())
     val sourceRegistry = SourceRegistry(fetcher)
@@ -46,6 +47,7 @@ class AppContainer(context: Context) {
         scope,
     )
     val backupManager = BackupManager(appContext, settings, repository)
+    val metadata = com.torapp.data.MetadataRepository(appContext, fetcher, settings)
     val subtitleRepository = SubtitleRepository(appContext, fetcher, settings)
     val updateChecker = UpdateChecker(fetcher)
     val installer = UpdateInstaller(appContext)

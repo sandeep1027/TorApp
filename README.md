@@ -119,16 +119,18 @@ Requirements: JDK 17+, Android SDK with platform 35 and build-tools 35.0.0.
 ./gradlew :app:lintDebug      # Android lint
 ```
 
-APK output:
+APK output, one per processor type and one for all of them:
 
 ```
-app/build/outputs/apk/debug/app-debug.apk
+app/build/outputs/apk/debug/app-arm64-v8a-debug.apk    # most phones and TV boxes
+app/build/outputs/apk/debug/app-x86_64-debug.apk       # emulators
+app/build/outputs/apk/debug/app-universal-debug.apk
 ```
 
 Install on a connected device:
 
 ```sh
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 ```
 
 Release builds are signed with a keystore referenced by
@@ -136,7 +138,7 @@ Release builds are signed with a keystore referenced by
 Back up that file and the keystore; they are not committed and are required for
 future upgrades signed with the same identity.
 
-The debug APK is ~53 MB because it packages `libtorrent4j.so` for `arm64-v8a` and `x86_64`. A release build with ABI splits or an App Bundle will be much smaller.
+A single-processor debug APK is about 37 MB; the universal one is about 54 MB. When publishing a release, attach all three and keep the processor name in each file name, so the in-app updater picks the right one.
 
 ---
 

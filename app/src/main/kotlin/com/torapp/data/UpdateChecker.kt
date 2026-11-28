@@ -1,6 +1,8 @@
 package com.torapp.data
 
+import android.os.Build
 import com.torapp.BuildConfig
+import com.torapp.core.update.chooseApk
 import com.torapp.core.net.HttpFetcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -74,7 +76,13 @@ class UpdateChecker(private val fetcher: HttpFetcher) {
             ?.let { assets ->
                 (0 until assets.length())
                     .mapNotNull { assets.optJSONObject(it) }
-                    .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
+                    .let { found ->
+                        val wanted = chooseApk(
+                            found.map { it.optString("name") },
+                            Build.SUPPORTED_ABIS.toList(),
+                        )
+                        found.firstOrNull { it.optString("name") == wanted }
+                    }
             }
         val apkUrl = apkAsset?.optString("browser_download_url")
             ?.takeIf { it.isNotBlank() }

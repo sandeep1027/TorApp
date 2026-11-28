@@ -4,6 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +36,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.NotificationsActive
+import com.torapp.core.media.episodeLabel
+import com.torapp.core.media.parseReleaseName
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -88,11 +97,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.torapp.data.DebridRepository
 import com.torapp.ui.SearchUiState
 import com.torapp.ui.SearchViewModel
+import com.torapp.ui.QualityFilter
 import com.torapp.ui.SourceStatus
 import com.torapp.ui.components.DebridActionDialog
 import com.torapp.ui.components.Dot
 import com.torapp.ui.components.EmptyState
 import com.torapp.ui.components.PageHeader
+import com.torapp.ui.components.MediaInfoPanel
+import com.torapp.ui.components.rememberMediaInfo
 import com.torapp.ui.components.SourceTag
 import com.torapp.ui.components.StatPill
 import com.torapp.ui.components.sourceColor
@@ -125,6 +137,7 @@ fun SearchScreen(
     onOpenSettings: () -> Unit,
     onImportTorrent: (Uri) -> Unit,
     onChooseFiles: (TorrentResult) -> Unit,
+    onFollow: (TorrentResult) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val recent by viewModel.recentSearches.collectAsStateWithLifecycle()
@@ -269,10 +282,40 @@ fun SearchScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Box {
+                        var qualityMenu by remember { mutableStateOf(false) }
+                        FilterChip(
+                            selected = state.quality != QualityFilter.ANY,
+                            onClick = { qualityMenu = true },
+                            label = { Text(state.quality.label) },
+                            trailingIcon = {
+                                Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp))
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                        )
+                        DropdownMenu(
+                            expanded = qualityMenu,
+                            onDismissRequest = { qualityMenu = false },
+                        ) {
+                            QualityFilter.entries.forEach { quality ->
+                                DropdownMenuItem(
+                                    text = { Text(quality.label) },
+                                    onClick = {
+                                        viewModel.setQuality(quality)
+                                        qualityMenu = false
+                                    },
+                                )
+                            }
+                        }
+                    }
                     AssistChip(
                         onClick = viewModel::cycleSort,
                         label = { Text("Sort: ${sortLabel(state.sort)}") },
@@ -322,6 +365,23 @@ fun SearchScreen(
                         )
                     }
                 }
+            }
+
+            // There are results, but the filters hide all of them.
+            results.isEmpty() && state.results.isNotEmpty() -> {
+                EmptyState(
+                    icon = Icons.Rounded.SearchOff,
+                    title = "Nothing matches your filters",
+                    body = "${state.results.size} results are hidden by the category, " +
+                        "quality or text filter.",
+                    actionLabel = "Clear filters",
+                    onAction = {
+                        viewModel.setCategory(SearchCategory.ALL)
+                        viewModel.setQuality(QualityFilter.ANY)
+                        viewModel.setTextFilter("")
+                        if (state.hideDead) viewModel.toggleHideDead()
+                    },
+                )
             }
 
             results.isEmpty() -> {
@@ -401,6 +461,10 @@ fun SearchScreen(
                 },
                 onDebrid = { debridResult = result },
                 debridEnabled = debridEnabled,
+                onFollow = {
+                    onFollow(result)
+                    selected = null
+                },
             )
         }
     }
@@ -610,10 +674,13 @@ private fun ResultDetail(
     onCopy: () -> Unit,
     onDebrid: () -> Unit,
     debridEnabled: Boolean,
+    onFollow: () -> Unit,
 ) {
+    val release = remember(result.name) { parseReleaseName(result.name) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp)
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -645,6 +712,7 @@ private fun ResultDetail(
             )
             result.numFiles?.let { StatPill(Icons.AutoMirrored.Rounded.InsertDriveFile, "$it files") }
         }
+        rememberMediaInfo(result.name)?.let { MediaInfoPanel(it) }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text(
             text = "Info hash",
@@ -690,6 +758,19 @@ private fun ResultDetail(
             Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(8.dp))
             Text("Choose files before download")
+        }
+        if (release.episode != null) {
+            OutlinedButton(
+                onClick = onFollow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    "Download new episodes after " +
+                        episodeLabel(release.season, release.episode),
+                )
+            }
         }
         if (debridEnabled) {
             OutlinedButton(

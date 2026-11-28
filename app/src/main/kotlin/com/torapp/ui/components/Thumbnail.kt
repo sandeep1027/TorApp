@@ -65,16 +65,22 @@ fun VideoThumbnail(file: File?, modifier: Modifier = Modifier) {
     }
 }
 
-private fun decodeFrame(path: String): ImageBitmap? {
+/** The frame near [millis], for the preview shown while seeking. */
+suspend fun frameAt(path: String, millis: Long): ImageBitmap? = decoding.withPermit {
+    withContext(Dispatchers.IO) { decodeFrame(path, millis) }
+}
+
+/** With no time given, a frame a tenth of the way in. */
+private fun decodeFrame(path: String, atMillis: Long? = null): ImageBitmap? {
     val retriever = MediaMetadataRetriever()
     return try {
         retriever.setDataSource(path)
         val millis = retriever
             .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
             ?.toLongOrNull() ?: 0L
-        // A tenth of the way in skips black openings and title cards.
         val frame = retriever.getFrameAtTime(
-            millis * 100,
+            // Microseconds. A tenth in skips black openings and title cards.
+            atMillis?.times(1_000) ?: (millis * 100),
             MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
         ) ?: return null
         val height = (frame.height * WIDTH / frame.width.coerceAtLeast(1)).coerceAtLeast(1)

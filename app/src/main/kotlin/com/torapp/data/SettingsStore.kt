@@ -1,6 +1,7 @@
 package com.torapp.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Environment
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,11 +49,34 @@ data class AppSettings(
     val autoDeleteWatched: Boolean = false,
     /** Delete history and files older than this many days; 0 disables cleanup. */
     val cleanupAfterDays: Int = 0,
-)
+    /** Preferred subtitle language, as an ISO 639-1 code. */
+    val subtitleLanguage: String = "en",
+    /** Fetch subtitles from OpenSubtitles when a video has none in that language. */
+    val autoSubtitles: Boolean = false,
+    /** User-supplied TMDB key or token; empty disables posters and descriptions. */
+    val tmdbKey: String = "",
+) {
+    /** A copy that is safe to write to a file the user may share. */
+    fun withoutSecrets(): AppSettings = copy(
+        torboxToken = "",
+        realDebridToken = "",
+        subtitleApiKey = "",
+        tmdbKey = "",
+    )
+
+    /** Keep the keys of [current] wherever this copy has none. */
+    fun keepingSecretsFrom(current: AppSettings): AppSettings = copy(
+        torboxToken = torboxToken.ifBlank { current.torboxToken },
+        realDebridToken = realDebridToken.ifBlank { current.realDebridToken },
+        subtitleApiKey = subtitleApiKey.ifBlank { current.subtitleApiKey },
+        tmdbKey = tmdbKey.ifBlank { current.tmdbKey },
+    )
+}
 
 class SettingsStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("torapp_settings", Context.MODE_PRIVATE)
+    private val secrets = SecretBox()
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
@@ -63,6 +87,15 @@ class SettingsStore(context: Context) {
         prefs.getString(KEY_DISMISSED_UPDATE, "").orEmpty(),
     )
     val dismissedUpdate: StateFlow<String> = _dismissedUpdate.asStateFlow()
+
+    init {
+        // Older versions saved keys as plain text; rewrite them encrypted.
+        val plain = SECRET_KEYS.any {
+            val stored = prefs.getString(it, "").orEmpty()
+            stored.isNotEmpty() && !stored.startsWith("enc1:")
+        }
+        if (plain) write(current)
+    }
 
     fun dismissUpdate(commit: String) {
         prefs.edit().putString(KEY_DISMISSED_UPDATE, commit).apply()
@@ -130,9 +163,9 @@ class SettingsStore(context: Context) {
             externalPlayerPackage = prefs.getString(KEY_EXTERNAL_PLAYER, "").orEmpty(),
             debridEnabled = prefs.getBoolean(KEY_DEBRID_ENABLED, false),
             debridCachedOnly = prefs.getBoolean(KEY_DEBRID_CACHED_ONLY, false),
-            torboxToken = prefs.getString(KEY_TORBOX_TOKEN, "").orEmpty(),
-            realDebridToken = prefs.getString(KEY_REAL_DEBRID_TOKEN, "").orEmpty(),
-            subtitleApiKey = prefs.getString(KEY_SUBTITLE_API_KEY, "").orEmpty(),
+            torboxToken = secret(KEY_TORBOX_TOKEN),
+            realDebridToken = secret(KEY_REAL_DEBRID_TOKEN),
+            subtitleApiKey = secret(KEY_SUBTITLE_API_KEY),
             downloadNotifications = prefs.getBoolean(KEY_NOTIFY_DOWNLOADS, true),
             completionNotifications = prefs.getBoolean(KEY_NOTIFY_COMPLETIONS, true),
             watchlistNotifications = prefs.getBoolean(KEY_NOTIFY_WATCHLIST, true),
@@ -140,7 +173,23 @@ class SettingsStore(context: Context) {
             exportTreeUri = prefs.getString(KEY_EXPORT_TREE, "").orEmpty(),
             autoDeleteWatched = prefs.getBoolean(KEY_AUTO_DELETE_WATCHED, false),
             cleanupAfterDays = prefs.getInt(KEY_CLEANUP_DAYS, 0).coerceAtLeast(0),
+            subtitleLanguage = prefs.getString(KEY_SUBTITLE_LANGUAGE, "en").orEmpty()
+                .ifBlank { "en" },
+            autoSubtitles = prefs.getBoolean(KEY_AUTO_SUBTITLES, false),
+            tmdbKey = secret(KEY_TMDB),
         )
+    }
+
+    private fun secret(key: String): String =
+        secrets.open(prefs.getString(key, "").orEmpty())
+
+    private fun SharedPreferences.Editor.putSecret(
+        key: String,
+        value: String,
+    ): SharedPreferences.Editor {
+        val sealed = secrets.seal(value)
+        // Never fall back to storing a key as plain text.
+        return if (sealed == null) remove(key) else putString(key, sealed)
     }
 
     private fun write(settings: AppSettings) {
@@ -162,9 +211,12 @@ class SettingsStore(context: Context) {
             .putString(KEY_EXTERNAL_PLAYER, settings.externalPlayerPackage)
             .putBoolean(KEY_DEBRID_ENABLED, settings.debridEnabled)
             .putBoolean(KEY_DEBRID_CACHED_ONLY, settings.debridCachedOnly)
-            .putString(KEY_TORBOX_TOKEN, settings.torboxToken)
-            .putString(KEY_REAL_DEBRID_TOKEN, settings.realDebridToken)
-            .putString(KEY_SUBTITLE_API_KEY, settings.subtitleApiKey)
+            .putSecret(KEY_TORBOX_TOKEN, settings.torboxToken)
+            .putSecret(KEY_REAL_DEBRID_TOKEN, settings.realDebridToken)
+            .putSecret(KEY_SUBTITLE_API_KEY, settings.subtitleApiKey)
+            .putSecret(KEY_TMDB, settings.tmdbKey)
+            .putString(KEY_SUBTITLE_LANGUAGE, settings.subtitleLanguage)
+            .putBoolean(KEY_AUTO_SUBTITLES, settings.autoSubtitles)
             .putBoolean(KEY_NOTIFY_DOWNLOADS, settings.downloadNotifications)
             .putBoolean(KEY_NOTIFY_COMPLETIONS, settings.completionNotifications)
             .putBoolean(KEY_NOTIFY_WATCHLIST, settings.watchlistNotifications)
@@ -205,6 +257,15 @@ class SettingsStore(context: Context) {
         const val KEY_EXPORT_TREE = "export_tree"
         const val KEY_AUTO_DELETE_WATCHED = "auto_delete_watched"
         const val KEY_CLEANUP_DAYS = "cleanup_after_days"
+        const val KEY_SUBTITLE_LANGUAGE = "subtitle_language"
+        const val KEY_AUTO_SUBTITLES = "auto_subtitles"
+        const val KEY_TMDB = "tmdb_key"
+        val SECRET_KEYS = listOf(
+            KEY_TORBOX_TOKEN,
+            KEY_REAL_DEBRID_TOKEN,
+            KEY_SUBTITLE_API_KEY,
+            KEY_TMDB,
+        )
     }
 }
 

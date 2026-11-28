@@ -7,6 +7,15 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.ListItem
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import com.torapp.core.media.Chapter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -275,6 +284,10 @@ internal fun PlayerControlsOverlay(
     onResize: () -> Unit,
     onPip: () -> Unit,
     onLock: () -> Unit,
+    chapters: List<Chapter>,
+    preview: ImageBitmap?,
+    scrubbing: Boolean,
+    onChapters: () -> Unit,
 ) {
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
         Box(
@@ -375,6 +388,18 @@ internal fun PlayerControlsOverlay(
                 }
             }
 
+            if (scrubbing) {
+                SeekPreview(
+                    image = preview,
+                    label = formatTime(position),
+                    chapter = chapters.lastOrNull { it.startMs <= position }?.title.orEmpty(),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 108.dp),
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -404,6 +429,18 @@ internal fun PlayerControlsOverlay(
                             )
                         }
                     }
+                    val chapter = chapters.lastOrNull { it.startMs <= position }
+                    if (chapters.isNotEmpty()) {
+                        TextButton(onClick = onChapters) {
+                            Text(
+                                chapter?.title?.ifBlank { null } ?: "Chapters",
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 160.dp),
+                            )
+                        }
+                    }
                     Spacer(Modifier.weight(1f))
                     // The usual length of a series opening.
                     TextButton(onClick = { onSeekBy(SKIP_INTRO_MS) }) {
@@ -420,6 +457,7 @@ internal fun PlayerControlsOverlay(
                     }
                 }
                 SeekBar(
+                    chapters = chapters,
                     position = position,
                     duration = duration,
                     buffered = buffered,
@@ -454,6 +492,7 @@ private fun ControlButton(
 /** Played, buffered and (while streaming) downloaded progress on one track. */
 @Composable
 private fun SeekBar(
+    chapters: List<Chapter>,
     position: Long,
     duration: Long,
     buffered: Long,
@@ -536,11 +575,85 @@ private fun SeekBar(
         downloaded?.let { bar(it.coerceIn(0f, 1f), Color.White.copy(alpha = 0.38f)) }
         bar(fraction(buffered), Color.White.copy(alpha = 0.6f))
         bar(fraction(position), accent)
+        chapters.filter { it.startMs in 1 until duration }.forEach { chapter ->
+            // A dark gap marks where each chapter begins.
+            drawRect(
+                color = Scrim,
+                topLeft = Offset(inset + width * fraction(chapter.startMs) - 1.dp.toPx(), top),
+                size = Size(2.dp.toPx(), thickness),
+            )
+        }
         drawCircle(
             color = accent,
             radius = if (dragging || focused) 11.dp.toPx() else 7.dp.toPx(),
             center = Offset(inset + width * fraction(position), center.y),
         )
+    }
+}
+
+@Composable
+private fun SeekPreview(
+    image: ImageBitmap?,
+    label: String,
+    chapter: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        color = Scrim.copy(alpha = 0.85f),
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (image != null) {
+                Image(
+                    bitmap = image,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(width = 192.dp, height = 108.dp),
+                )
+            }
+            Text(label, style = MaterialTheme.typography.titleSmall, color = Color.White)
+            if (chapter.isNotBlank()) {
+                Text(chapter, style = MaterialTheme.typography.labelSmall, color = Muted)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ChapterSheet(
+    chapters: List<Chapter>,
+    position: Long,
+    onSelect: (Chapter) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val current = chapters.lastOrNull { it.startMs <= position }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        LazyColumn(modifier = Modifier.navigationBarsPadding()) {
+            itemsIndexed(chapters) { index, chapter ->
+                ListItem(
+                    headlineContent = {
+                        Text(
+                            chapter.title.ifBlank { "Chapter ${index + 1}" },
+                            color = if (chapter == current) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                    },
+                    trailingContent = { Text(formatTime(chapter.startMs)) },
+                    modifier = Modifier.clickable { onSelect(chapter) },
+                )
+            }
+        }
     }
 }
 

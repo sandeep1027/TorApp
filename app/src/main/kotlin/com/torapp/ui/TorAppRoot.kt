@@ -317,6 +317,10 @@ fun TorAppRoot(
                                 )
                             }
                         },
+                        onFollow = { result ->
+                            val message = container.watchManager.follow(result.name)
+                            scope.launch { snackbarHostState.showSnackbar(message) }
+                        },
                         onChooseFiles = { result ->
                             if (searchVm.addForSelection(result)) {
                                 openTab("downloads", false)
@@ -419,9 +423,9 @@ fun TorAppRoot(
                             scope.launch { snackbarHostState.showSnackbar(message) }
                         },
                         onOpenWatchlist = { navController.navigate("watchlist") },
-                        onExportBackup = { uri ->
+                        onExportBackup = { uri, includeSecrets ->
                             scope.launch {
-                                val ok = container.backupManager.export(uri)
+                                val ok = container.backupManager.export(uri, includeSecrets)
                                 snackbarHostState.showSnackbar(
                                     if (ok) "Backup exported" else "Backup export failed",
                                 )

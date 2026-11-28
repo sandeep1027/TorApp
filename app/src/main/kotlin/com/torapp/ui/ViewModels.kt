@@ -15,6 +15,7 @@ import com.torapp.data.WatchRule
 import com.torapp.engine.FilePriority
 import com.torapp.engine.TorrentDetail
 import com.torapp.core.model.SearchCategory
+import com.torapp.core.media.parseReleaseName
 import com.torapp.core.model.SourceId
 import com.torapp.core.model.TorrentResult
 import com.torapp.core.net.HttpException
@@ -60,7 +61,28 @@ data class SearchUiState(
     val sort: SortState? = null,
     val hideDead: Boolean = false,
     val textFilter: String = "",
+    val quality: QualityFilter = QualityFilter.ANY,
 )
+
+enum class QualityFilter(val label: String) {
+    ANY("Any quality"),
+    UHD("4K"),
+    FULL_HD("1080p"),
+    HD("720p"),
+    HEVC("x265");
+
+    fun accepts(title: String): Boolean {
+        if (this == ANY) return true
+        val release = parseReleaseName(title)
+        return when (this) {
+            ANY -> true
+            UHD -> release.resolution == "2160p"
+            FULL_HD -> release.resolution == "1080p"
+            HD -> release.resolution == "720p"
+            HEVC -> release.hevc
+        }
+    }
+}
 
 class SearchViewModel(
     private val registry: SourceRegistry,
@@ -224,6 +246,10 @@ class SearchViewModel(
 
     fun addMagnet(input: String): Boolean = repository.addMagnet(input)
 
+    fun setQuality(quality: QualityFilter) {
+        _state.value = _state.value.copy(quality = quality)
+    }
+
     fun reportsHealth(id: SourceId): Boolean = registry.reportsHealth(id)
 
     fun labelOf(id: SourceId): String = registry.get(id).label
@@ -237,9 +263,10 @@ class SearchViewModel(
         } else {
             state.results
         }
+        val matching = base.filter { state.quality.accepts(it.name) }
         return com.torapp.core.search.sortResults(
             com.torapp.core.search.filterResults(
-                base,
+                matching,
                 hideDead = state.hideDead,
                 textFilter = state.textFilter,
                 reportsHealth = registry::reportsHealth,
@@ -322,6 +349,10 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
     fun setDebridEnabled(value: Boolean) = store.update { it.copy(debridEnabled = value) }
     fun setDebridCachedOnly(value: Boolean) =
         store.update { it.copy(debridCachedOnly = value) }
+    fun setSubtitleLanguage(value: String) =
+        store.update { it.copy(subtitleLanguage = value.trim().lowercase().take(5)) }
+    fun setAutoSubtitles(value: Boolean) = store.update { it.copy(autoSubtitles = value) }
+    fun setTmdbKey(value: String) = store.update { it.copy(tmdbKey = value.trim()) }
     fun setExportTree(value: String) = store.update { it.copy(exportTreeUri = value) }
 }
 

@@ -54,6 +54,17 @@ import com.torapp.data.DownloadStatus
 import com.torapp.data.ResumeEntry
 import com.torapp.data.ResumeStore
 import com.torapp.ui.components.VideoThumbnail
+import com.torapp.ui.components.MediaInfoDialog
+import com.torapp.ui.components.Poster
+import com.torapp.ui.components.rememberMediaInfo
+import com.torapp.core.media.LibraryFile
+import com.torapp.core.media.Show
+import com.torapp.core.media.groupShows
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.rounded.Movie
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -103,6 +114,25 @@ fun LibraryScreen(
     val resumeEntries by resume.entries.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(LibrarySort.NEWEST) }
+    var byShow by rememberSaveable { mutableStateOf(false) }
+    var openShows by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val watched by resume.watched.collectAsStateWithLifecycle()
+    // Listing files touches the disk, so it happens off the main thread.
+    var grouped by remember {
+        mutableStateOf(emptyList<Show>() to emptyList<LibraryFile>())
+    }
+    LaunchedEffect(history, byShow) {
+        if (!byShow) return@LaunchedEffect
+        grouped = withContext(Dispatchers.IO) {
+            groupShows(
+                history.flatMap { record ->
+                    resolveMediaFiles(record).map {
+                        LibraryFile(record.id, record.name, it.absolutePath)
+                    }
+                },
+            )
+        }
+    }
     val shown = remember(history, query, sort) {
         val matching = history.filter { it.name.contains(query.trim(), ignoreCase = true) }
         when (sort) {
@@ -119,6 +149,19 @@ fun LibraryScreen(
         }.take(10)
     }
     val showContinue = inProgress.isNotEmpty() && query.isBlank()
+    val shows = if (byShow) {
+        grouped.first.filter { it.title.contains(query.trim(), ignoreCase = true) }
+    } else {
+        emptyList()
+    }
+    // In the shows view, items made only of episodes appear under their show.
+    val listed = if (byShow) {
+        val episodeIds = grouped.first.flatMap { show -> show.episodes.map { it.file.itemId } }
+        val otherIds = grouped.second.map { it.itemId }.toSet()
+        shown.filterNot { it.id in episodeIds && it.id !in otherIds }
+    } else {
+        shown
+    }
     val context = LocalContext.current
     var pendingDelete by remember { mutableStateOf<HistoryRecord?>(null) }
     var deleteFiles by remember { mutableStateOf(false) }
@@ -169,8 +212,14 @@ fun LibraryScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                FilterChip(
+                                    selected = byShow,
+                                    onClick = { byShow = !byShow },
+                                    label = { Text("By show") },
+                                )
                                 LibrarySort.entries.forEach { option ->
                                     FilterChip(
                                         selected = sort == option,
@@ -187,7 +236,17 @@ fun LibraryScreen(
                         ContinueRow(inProgress, history, downloads, onContinue)
                     }
                 }
-                if (shown.isEmpty() && history.isNotEmpty()) {
+                showItems(
+                    shows = shows,
+                    open = openShows.toSet(),
+                    watched = watched,
+                    onToggle = { key ->
+                        openShows = if (key in openShows) openShows - key else openShows + key
+                    },
+                    onPlay = { onContinue(it.file.itemId, it.file.path, false) },
+                    onWatched = { episode, value -> resume.setWatched(episode.file.path, value) },
+                )
+                if (listed.isEmpty() && shows.isEmpty() && history.isNotEmpty()) {
                     item(key = "no-matches") {
                         Text(
                             "Nothing in the library matches \"$query\".",
@@ -196,7 +255,7 @@ fun LibraryScreen(
                         )
                     }
                 }
-                items(shown, key = { it.id }) { record ->
+                items(listed, key = { it.id }) { record ->
                     LibraryCard(
                         record = record,
                         nowSeconds = nowSeconds,
@@ -283,6 +342,8 @@ private fun LibraryCard(
     onDelete: () -> Unit,
 ) {
     val media = remember(record) { resolveMediaFiles(record) }
+    val info = rememberMediaInfo(record.name)
+    var about by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -307,7 +368,11 @@ private fun LibraryCard(
                     .clickable(enabled = media.isNotEmpty(), onClick = onPlay),
                 contentAlignment = Alignment.Center,
             ) {
-                VideoThumbnail(media.firstOrNull(), Modifier.matchParentSize())
+                if (info?.posterUrl != null) {
+                    Poster(info.posterUrl, Modifier.matchParentSize())
+                } else {
+                    VideoThumbnail(media.firstOrNull(), Modifier.matchParentSize())
+                }
                 if (media.isNotEmpty()) {
                     Icon(
                         Icons.Rounded.PlayCircle,
@@ -370,6 +435,16 @@ private fun LibraryCard(
                             onPlay()
                         },
                     )
+                    if (info != null) {
+                        DropdownMenuItem(
+                            text = { Text("About this title") },
+                            leadingIcon = { Icon(Icons.Rounded.Movie, null) },
+                            onClick = {
+                                menu = false
+                                about = true
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Stream to player") },
                         leadingIcon = { Icon(Icons.Rounded.PlayCircle, null) },
@@ -434,6 +509,9 @@ private fun LibraryCard(
                 }
             }
         }
+    }
+    if (about) {
+        info?.let { MediaInfoDialog(it) { about = false } }
     }
 }
 

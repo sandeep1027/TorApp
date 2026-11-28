@@ -5,6 +5,11 @@ import com.torapp.core.model.SearchCategory
 import com.torapp.core.net.HttpFetcher
 import com.torapp.core.search.SearchService
 import com.torapp.core.search.matchesTitle
+import com.torapp.core.media.episodeLabel
+import com.torapp.core.media.episodeMarker
+import com.torapp.core.media.episodeOrder
+import com.torapp.core.media.parseReleaseName
+import com.torapp.core.media.pickNewEpisodes
 import com.torapp.service.NotificationHelper
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +41,10 @@ data class WatchRule(
     val includeWords: String = "",
     val excludeWords: String = "",
     val quality: String = "",
+    /** Set when following a series: only new episodes of it are queued. */
+    val seriesKey: String = "",
+    /** The episode, as [episodeOrder], that the following started from. */
+    val afterEpisode: Int = 0,
 ) {
     fun accepts(title: String): Boolean =
         matchesTitle(title, includeWords, excludeWords, quality)
@@ -136,6 +145,30 @@ class WatchManager(
         persist()
     }
 
+    /**
+     * Watch for episodes of the series in [releaseName] that come after it.
+     * Returns a message for the user.
+     */
+    fun follow(releaseName: String): String {
+        val release = parseReleaseName(releaseName)
+        val episode = release.episode ?: return "That release is not a single episode"
+        if (_rules.value.any { it.seriesKey == release.key }) {
+            return "Already following ${release.title}"
+        }
+        save(
+            WatchRule(
+                id = java.util.UUID.randomUUID().toString(),
+                name = release.title,
+                query = release.title,
+                quality = release.resolution.orEmpty(),
+                seriesKey = release.key,
+                afterEpisode = episodeOrder(release.season, episode),
+            ),
+        )
+        return "Following ${release.title}: new episodes after " +
+            episodeLabel(release.season, episode)
+    }
+
     fun delete(id: String) {
         _rules.update { list -> list.filterNot { it.id == id } }
         persist()
@@ -184,9 +217,20 @@ class WatchManager(
                 .getOrDefault(SearchCategory.ALL)
             val results = runCatching { search.search(rule.query, category) }
                 .getOrNull()?.document?.results.orEmpty()
-            results.filter { it.seeders >= rule.minSeeders && rule.accepts(it.name) }
-                .take(10)
-                .forEach { result ->
+            val wanted = results.filter {
+                it.seeders >= rule.minSeeders && rule.accepts(it.name)
+            }
+            val chosen = if (rule.seriesKey.isBlank()) {
+                wanted.take(10)
+            } else {
+                pickNewEpisodes(wanted, rule.seriesKey, rule.afterEpisode, seen)
+                    .take(10)
+                    .map { (order, result) ->
+                        seen.add(episodeMarker(order))
+                        result
+                    }
+            }
+            chosen.forEach { result ->
                     if (seen.add(result.infoHash)) {
                         repository.add(
                             result.infoHash,

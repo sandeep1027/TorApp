@@ -104,6 +104,13 @@ import com.torapp.data.resolveMediaFiles
 import com.torapp.data.SubtitleResult
 import com.torapp.data.DownloadRepository
 import com.torapp.data.MediaChoice
+import androidx.compose.ui.graphics.ImageBitmap
+import com.torapp.core.media.Chapter
+import com.torapp.core.media.ReleaseName
+import com.torapp.core.media.episodeLabel
+import com.torapp.core.media.parseReleaseName
+import com.torapp.core.media.readChapters
+import com.torapp.ui.components.frameAt
 import com.torapp.core.format.formatBytes
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -281,6 +288,9 @@ fun PlayerScreen(
     var gestureText by remember { mutableStateOf("") }
     var locked by remember { mutableStateOf(false) }
     var unlockVisible by remember { mutableStateOf(false) }
+    var chapters by remember { mutableStateOf<List<Chapter>>(emptyList()) }
+    var showChapters by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<ImageBitmap?>(null) }
 
     if (!isDirect && historyRecord == null && downloadRecord == null) {
         EmptyState(
@@ -444,7 +454,7 @@ fun PlayerScreen(
         }
     }
 
-    fun attachSubtitle(uri: Uri) {        runCatching {
+    fun attachSubtitle(uri: Uri, language: String? = null) {        runCatching {
             context.contentResolver.takePersistableUriPermission(
                 uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION,
@@ -457,6 +467,9 @@ fun PlayerScreen(
         val config = MediaItem.SubtitleConfiguration.Builder(uri)
             .setMimeType(subtitleMime(uri))
             .setLabel(uri.lastPathSegment ?: "External subtitle")
+            .setLanguage(language)
+            // Shown at once; the user asked for it.
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
             .build()
         val existing = current.localConfiguration?.subtitleConfigurations.orEmpty()
         val updated = current.buildUpon()
@@ -468,6 +481,36 @@ fun PlayerScreen(
         player.seekTo(index, position)
         player.play()
         controlsVisible = true
+    }
+
+    fun currentRelease(): ReleaseName {
+        val path = player.currentMediaItem?.mediaId.orEmpty()
+        val own = parseReleaseName(path.substringAfterLast('/'))
+        val named = own.title.any { it.isLetter() } && !own.title.matches(EPISODE_ONLY)
+        val item = parseReleaseName(recordTitle)
+        return if (own.isSeries && named) {
+            own
+        } else {
+            item.copy(
+                season = own.season ?: item.season,
+                episode = own.episode ?: item.episode,
+            )
+        }
+    }
+
+    fun applyTrackPreference() {
+        val memory = container.trackMemory.get(currentRelease().key)
+        val subtitle = memory.subtitle
+            ?: appSettings.subtitleLanguage.takeIf { appSettings.autoSubtitles }
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            // Overrides name tracks of the previous file.
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setPreferredAudioLanguage(memory.audio)
+            .setPreferredTextLanguage(subtitle)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, memory.subtitlesOff)
+            .build()
     }
 
     fun openOnlineSubtitles() {
@@ -508,7 +551,7 @@ fun PlayerScreen(
             runCatching { container.subtitleRepository.download(result) }
                 .onSuccess { file ->
                     if (file != null) {
-                        attachSubtitle(Uri.fromFile(file))
+                        attachSubtitle(Uri.fromFile(file), result.language)
                         showSubtitleSearch = false
                         showTracks = false
                     } else {
@@ -525,7 +568,7 @@ fun PlayerScreen(
     val subtitlePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        uri?.let(::attachSubtitle)
+        uri?.let { attachSubtitle(it) }
     }
 
     LaunchedEffect(Unit) {
@@ -555,6 +598,8 @@ fun PlayerScreen(
                 currentIndex = player.currentMediaItemIndex.coerceAtLeast(0)
                 resumeLoadedFor = null
                 error = null
+                chapters = emptyList()
+                applyTrackPreference()
                 cancelNextCountdown()
             }
 
@@ -668,11 +713,69 @@ fun PlayerScreen(
         onDispose { player.removeListener(deleteListener) }
     }
 
+    // Chapters of the playing file. A partly downloaded one may have none yet.
+    LaunchedEffect(resumeLoadedFor) {
+        val path = resumeLoadedFor ?: return@LaunchedEffect
+        chapters = withContext(Dispatchers.IO) { readChapters(File(path)) }
+    }
+
+    // A frame to aim by while scrubbing, taken in five second steps.
+    LaunchedEffect(dragPosition?.div(PREVIEW_STEP_MS), resumeLoadedFor) {
+        val target = dragPosition
+        val path = resumeLoadedFor
+        if (target == null || path == null || !File(path).isFile) {
+            preview = null
+            return@LaunchedEffect
+        }
+        // Frames past the downloaded part of a stream do not exist yet.
+        val reachable = streamStatus == null ||
+            (duration > 0 && target.toFloat() / duration < downloadedShare)
+        preview = if (reachable) frameAt(path, target) else null
+    }
+
+    // Fetch subtitles once the file's own tracks are known.
+    val triedSubtitles = remember { HashSet<String>() }
+    LaunchedEffect(tracks, resumeLoadedFor) {
+        val path = resumeLoadedFor ?: return@LaunchedEffect
+        val known = tracks?.takeIf { it.groups.isNotEmpty() } ?: return@LaunchedEffect
+        val language = appSettings.subtitleLanguage
+        if (!appSettings.autoSubtitles || appSettings.subtitleApiKey.isBlank()) {
+            return@LaunchedEffect
+        }
+        val release = currentRelease()
+        val memory = container.trackMemory.get(release.key)
+        if (memory.subtitlesOff) return@LaunchedEffect
+        val wanted = memory.subtitle ?: language
+        // A track of unknown language may well be the right one.
+        val present = trackChoices(known, C.TRACK_TYPE_TEXT).any { choice ->
+            val found = choice.group.getTrackFormat(choice.index).language
+            found == null || found.take(2).equals(wanted.take(2), ignoreCase = true)
+        }
+        if (present || !triedSubtitles.add(path)) return@LaunchedEffect
+
+        val saved = container.trackMemory.downloadedSubtitle(path, wanted)
+            ?.let(::File)
+            ?.takeIf { it.isFile }
+        val file = saved ?: runCatching {
+            val query = listOf(release.title, episodeLabel(release.season, release.episode))
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+            val match = container.subtitleRepository.search(query, wanted).firstOrNull()
+            match?.let { container.subtitleRepository.download(it) }
+        }.getOrNull()
+        // The player may have moved on while the request was running.
+        if (file != null && player.currentMediaItem?.mediaId == path) {
+            container.trackMemory.saveDownloadedSubtitle(path, wanted, file.absolutePath)
+            attachSubtitle(Uri.fromFile(file), wanted)
+        }
+    }
+
     LaunchedEffect(mediaItems) {
         if (mediaItems.isEmpty()) return@LaunchedEffect
         val start = mediaItems.indexOfFirst { it.mediaId == startPath }.coerceAtLeast(0)
         player.setMediaItems(mediaItems, start, C.TIME_UNSET)
         currentIndex = start
+        applyTrackPreference()
         player.prepare()
         player.playWhenReady = true
     }
@@ -702,7 +805,7 @@ fun PlayerScreen(
     }
     BackHandler(enabled = locked) { unlockVisible = true }
 
-    val sheetOpen = showPlaylist || showTracks || showSettings
+    val sheetOpen = showPlaylist || showTracks || showSettings || showChapters
     LaunchedEffect(controlsVisible, isPlaying, sheetOpen, dragPosition) {
         if (controlsVisible && isPlaying && !sheetOpen && dragPosition == null) {
             delay(3500)
@@ -910,6 +1013,10 @@ fun PlayerScreen(
                     locked = true
                     unlockVisible = true
                 },
+                chapters = chapters,
+                preview = preview,
+                scrubbing = dragPosition != null,
+                onChapters = { showChapters = true },
             )
 
             if (isBuffering && error == null) {
@@ -970,6 +1077,18 @@ fun PlayerScreen(
                 )
             }
         }
+    }
+
+    if (showChapters) {
+        ChapterSheet(
+            chapters = chapters,
+            position = position,
+            onSelect = {
+                player.seekTo(it.startMs)
+                showChapters = false
+            },
+            onDismiss = { showChapters = false },
+        )
     }
 
     if (showSettings) {
@@ -1060,6 +1179,14 @@ fun PlayerScreen(
             player = player,
             tracks = tracks,
             onDismiss = { showTracks = false },
+            onChosen = { type, language ->
+                val key = currentRelease().key
+                if (type == C.TRACK_TYPE_AUDIO && language != null) {
+                    container.trackMemory.rememberAudio(key, language)
+                } else if (type == C.TRACK_TYPE_TEXT) {
+                    container.trackMemory.rememberSubtitle(key, language)
+                }
+            },
             onLoadSubtitle = {
                 showTracks = false
                 subtitlePicker.launch(
@@ -1216,6 +1343,8 @@ private fun TracksSheet(
     player: Player,
     tracks: Tracks?,
     onDismiss: () -> Unit,
+    /** Track type and chosen language; null when subtitles are switched off. */
+    onChosen: (Int, String?) -> Unit,
     onLoadSubtitle: () -> Unit,
     onSearchOnline: () -> Unit,
     subtitleScale: Float,
@@ -1378,6 +1507,7 @@ private fun TracksSheet(
                                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                                 .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                                 .build()
+                            onChosen(C.TRACK_TYPE_TEXT, null)
                             onDismiss()
                         },
                     )
@@ -1389,6 +1519,9 @@ private fun TracksSheet(
                         selected = choice.selected,
                         onClick = {
                             selectTrack(player, choice)
+                            // A track without a language cannot be matched later.
+                            choice.group.getTrackFormat(choice.index).language
+                                ?.let { onChosen(C.TRACK_TYPE_TEXT, it) }
                             onDismiss()
                         },
                     )
@@ -1402,6 +1535,8 @@ private fun TracksSheet(
                             selected = choice.selected,
                             onClick = {
                                 selectTrack(player, choice)
+                                choice.group.getTrackFormat(choice.index).language
+                                    ?.let { onChosen(C.TRACK_TYPE_AUDIO, it) }
                                 onDismiss()
                             },
                         )
@@ -1513,6 +1648,9 @@ private fun selectTrack(player: Player, choice: TrackChoice) {
         .setOverrideForType(TrackSelectionOverride(choice.group.mediaTrackGroup, choice.index))
         .build()
 }
+
+private const val PREVIEW_STEP_MS = 5_000L
+private val EPISODE_ONLY = Regex("(?i)s\\d+\\s*e\\d+.*")
 
 private data class StreamSource(val key: Int, val url: String, val file: File)
 

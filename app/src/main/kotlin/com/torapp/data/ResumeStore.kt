@@ -29,6 +29,20 @@ class ResumeStore(context: Context) {
     private val _entries = MutableStateFlow(load())
     val entries: StateFlow<List<ResumeEntry>> = _entries.asStateFlow()
 
+    private val _watched = MutableStateFlow(
+        prefs.getStringSet(WATCHED, emptySet()).orEmpty().toSet(),
+    )
+    /** Paths of files that have been played to the end. */
+    val watched: StateFlow<Set<String>> = _watched.asStateFlow()
+
+    @Synchronized
+    fun setWatched(path: String, value: Boolean) {
+        val next = if (value) _watched.value + path else _watched.value - path
+        if (next == _watched.value) return
+        _watched.value = next
+        prefs.edit().putStringSet(WATCHED, next).apply()
+    }
+
     fun position(id: String, path: String): Long? =
         _entries.value.firstOrNull { it.id == id && it.path == path }?.position
 
@@ -38,6 +52,7 @@ class ResumeStore(context: Context) {
         val others = _entries.value.filterNot { it.id == id && it.path == path }
         val finished = duration > 0 && position >= duration - END_MARGIN_MS
         val next = if (finished) {
+            setWatched(path, true)
             others
         } else {
             val entry = ResumeEntry(id, path, position, duration, System.currentTimeMillis())
@@ -53,6 +68,7 @@ class ResumeStore(context: Context) {
 
     private companion object {
         const val KEY = "entries"
+        const val WATCHED = "watched_files"
         const val END_MARGIN_MS = 10_000L
         const val MAX_ENTRIES = 50
     }

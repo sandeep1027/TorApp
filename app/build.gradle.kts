@@ -79,6 +79,16 @@ android {
         buildConfig = true
     }
 
+    // A separate, much smaller APK for each processor type, plus one for all.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

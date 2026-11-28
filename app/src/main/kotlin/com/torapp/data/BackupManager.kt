@@ -31,10 +31,15 @@ class BackupManager(
         ignoreUnknownKeys = true
     }
 
-    suspend fun export(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+    /** API keys and tokens are left out unless [includeSecrets] is true. */
+    suspend fun export(uri: Uri, includeSecrets: Boolean): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val backup = BackupEnvelope(
-                settings = settings.current,
+                settings = if (includeSecrets) {
+                    settings.current
+                } else {
+                    settings.current.withoutSecrets()
+                },
                 downloads = repository.downloads.value,
                 history = repository.history.value,
             )
@@ -52,7 +57,7 @@ class BackupManager(
             val backup = json.decodeFromString<BackupEnvelope>(text)
             if (backup.version > 1) return@runCatching false
 
-            settings.replaceAll(backup.settings)
+            settings.replaceAll(backup.settings.keepingSecretsFrom(settings.current))
             repository.replaceFromBackup(backup.downloads, backup.history)
             true
         }.getOrDefault(false)
