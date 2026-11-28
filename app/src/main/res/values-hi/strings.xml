@@ -610,4 +610,11 @@
     <string name="downloaded_of_total">%2$s में से %1$s डाउनलोड</string>
     <string name="no_peers_yet">अभी कोई पीयर नहीं। ज़्यादा सीडर वाला नतीजा जल्दी शुरू हो सकता है।</string>
     <string name="ready_from_start">शुरुआत से %1$s तैयार</string>
+    <string name="also_search_on">यहाँ भी खोजें:</string>
+    <string name="tap_a_magnet_link">TorApp में जोड़ने के लिए मैग्नेट लिंक या टोरेंट फ़ाइल पर टैप करें।</string>
+    <string name="browser_not_covered_by_vpn">\"सिर्फ़ VPN पर\" इस ब्राउज़र पर लागू नहीं होता।</string>
+    <string name="blocked_a_page_from">%1$s का पेज रोका गया</string>
+    <string name="open_anyway">फिर भी खोलें</string>
+    <string name="only_torrent_files">सिर्फ़ टोरेंट फ़ाइलें जोड़ी जा सकती हैं।</string>
+    <string name="add_to_torapp">इसे TorApp में जोड़ें?</string>
 </resources>

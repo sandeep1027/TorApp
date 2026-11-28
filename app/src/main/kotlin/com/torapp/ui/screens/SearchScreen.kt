@@ -1,5 +1,7 @@
 package com.torapp.ui.screens
 
+import com.torapp.core.search.BrowseSite
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import com.torapp.core.search.bestMatch
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Switch
@@ -154,6 +156,8 @@ fun SearchScreen(
     onStream: (String) -> Unit,
     deleteStreamed: Boolean,
     onDeleteStreamedChange: (Boolean) -> Unit,
+    /** Search a site in the in-app browser. */
+    onBrowse: (BrowseSite, String) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val recent by viewModel.recentSearches.collectAsStateWithLifecycle()
@@ -372,6 +376,36 @@ fun SearchScreen(
                     )
                 }
                 Spacer(Modifier.height(10.dp))
+            }
+        }
+
+        if (state.submittedQuery.isNotBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    str(R.string.also_search_on),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                BrowseSite.entries.forEach { site ->
+                    AssistChip(
+                        onClick = { onBrowse(site, state.submittedQuery) },
+                        label = { Text(site.label) },
+                        trailingIcon = {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                    )
+                }
             }
         }
 

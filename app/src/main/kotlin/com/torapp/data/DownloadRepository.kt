@@ -455,8 +455,16 @@ class DownloadRepository(
      * Read a .torrent content URI, persist it under files/state/torrents, and
      * queue it. The record keeps the file path so it resumes after a restart.
      */
-    suspend fun importTorrent(uri: Uri, displayName: String? = null): Boolean = withContext(Dispatchers.IO) {
-        val bytes = readTorrentBytes(uri) ?: return@withContext false
+    suspend fun importTorrent(uri: Uri, displayName: String? = null): Boolean =
+        withContext(Dispatchers.IO) { readTorrentBytes(uri) }
+            ?.let { importTorrentBytes(it, displayName) } != null
+
+    /** Add the contents of a .torrent file; returns its id, or null if unreadable. */
+    suspend fun importTorrentBytes(
+        bytes: ByteArray,
+        displayName: String? = null,
+        forStreaming: Boolean = false,
+    ): String? = withContext(Dispatchers.IO) {
         val temp = File(torrentDir, "incoming-${System.nanoTime()}.torrent")
         runCatching {
             temp.writeBytes(bytes)
@@ -481,12 +489,17 @@ class DownloadRepository(
                 magnet = "torrent:${stored.name}",
                 source = null,
                 torrentFile = stored.absolutePath,
+                startNow = forStreaming,
+                deleteAfterWatching = forStreaming && settings.current.deleteStreamed &&
+                    _history.value.none { it.id == id },
             )
-            true
+            // An item already waiting starts now when it is to be watched.
+            if (forStreaming) startForStreaming(id, name, "torrent:${stored.name}", null, 0)
+            id
         }.getOrElse {
             temp.delete()
             _notices.tryEmit(str(R.string.could_not_read_torrent_file))
-            false
+            null
         }
     }
 

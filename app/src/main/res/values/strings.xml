@@ -611,4 +611,11 @@
     <string name="downloaded_of_total">%1$s of %2$s downloaded</string>
     <string name="no_peers_yet">No peers yet. A result with more seeders may start faster.</string>
     <string name="ready_from_start">%1$s ready from the start</string>
+    <string name="also_search_on">Also search on:</string>
+    <string name="tap_a_magnet_link">Tap a magnet link or torrent file to add it to TorApp.</string>
+    <string name="browser_not_covered_by_vpn">VPN only does not cover this browser.</string>
+    <string name="blocked_a_page_from">Blocked a page from %1$s</string>
+    <string name="open_anyway">Open anyway</string>
+    <string name="only_torrent_files">Only torrent files can be added.</string>
+    <string name="add_to_torapp">Add this to TorApp?</string>
 </resources>

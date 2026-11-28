@@ -1,5 +1,8 @@
 package com.torapp.ui
 
+import com.torapp.ui.screens.SiteBrowserScreen
+import com.torapp.ui.screens.BrowserPick
+import com.torapp.core.search.BrowseSite
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import androidx.lifecycle.repeatOnLifecycle
@@ -234,6 +237,14 @@ fun TorAppRoot(
                 navController.navigate("stream/$id")
             }
         }
+        // Watch something that has just been started from a search.
+        val openStream: (String) -> Unit = { id ->
+            val active = container.repository.downloads.value.any {
+                it.id == id && it.status != DownloadStatus.SEEDING
+            }
+            // A finished item plays from the library instead.
+            if (active) navController.navigate("stream/$id") else playItem(id)
+        }
         val sharing by container.lanShare.session.collectAsStateWithLifecycle()
         var showShare by remember { mutableStateOf(false) }
         val shareItem: (String) -> Unit = { id ->
@@ -377,15 +388,12 @@ fun TorAppRoot(
                 composable("search") {
                     SearchScreen(
                         viewModel = searchVm,
+                        onBrowse = { site, query ->
+                            navController.navigate("browse/${site.key}?q=${Uri.encode(query)}")
+                        },
                         deleteStreamed = settings.deleteStreamed,
                         onDeleteStreamedChange = settingsVm::setDeleteStreamed,
-                        onStream = { id ->
-                            val active = container.repository.downloads.value.any {
-                                it.id == id && it.status != DownloadStatus.SEEDING
-                            }
-                            // A finished item plays from the library instead.
-                            if (active) navController.navigate("stream/$id") else playItem(id)
-                        },
+                        onStream = openStream,
                         debrid = container.debrid,
                         debridEnabled = settings.debridEnabled,
                         onNotice = { message ->
@@ -560,6 +568,49 @@ fun TorAppRoot(
                         onNotice = { message ->
                             scope.launch { snackbarHostState.showSnackbar(message) }
                         },
+                    )
+                }
+                composable(
+                    route = "browse/{site}?q={q}",
+                    arguments = listOf(
+                        navArgument("site") { type = NavType.StringType },
+                        navArgument("q") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                    ),
+                ) { entry ->
+                    val site = BrowseSite.fromKey(
+                        entry.arguments?.getString("site").orEmpty(),
+                    ) ?: BrowseSite.LEET
+                    SiteBrowserScreen(
+                        site = site,
+                        query = entry.arguments?.getString("q").orEmpty(),
+                        vpnOnly = settings.vpnOnly,
+                        onPick = { pick, stream ->
+                            scope.launch {
+                                val repository = container.repository
+                                val id = when (pick) {
+                                    is BrowserPick.Magnet -> pick.magnet.also {
+                                        if (stream) {
+                                            repository.startForStreaming(
+                                                it.infoHash, it.name, it.magnet, null, 0,
+                                            )
+                                        } else {
+                                            repository.add(it.infoHash, it.name, it.magnet, null)
+                                        }
+                                    }.infoHash
+                                    is BrowserPick.TorrentFile -> repository.importTorrentBytes(
+                                        pick.bytes, pick.name, forStreaming = stream,
+                                    )
+                                }
+                                if (id != null && stream) openStream(id)
+                            }
+                        },
+                        onNotice = { message ->
+                            scope.launch { snackbarHostState.showSnackbar(message) }
+                        },
+                        onClose = { navController.popBackStack() },
                     )
                 }
                 composable("calendar") {

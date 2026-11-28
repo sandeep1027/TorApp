@@ -60,6 +60,7 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - **TorBox / Real-Debrid (optional, off by default)**: recommended provider, multi-file selection, cached-only, account/plan status, and expired-link re-resolve on retry
 - Settings: theme, concurrency, download/upload limits, seed ratio/time, Wi-Fi/charging rules, sequential download, keep seeding, download folder, SAF export folder, extra trackers, preferred player, debrid tokens
 - **Stream or download**: film, TV and anime results offer both; Stream starts the torrent at once and opens the player while it downloads, showing peers, speed and how much is ready
+- **1337x and ext.to in an in-app browser**: not searched automatically. After a search, a button opens the site; you pass any check it has yourself, and a magnet link or torrent file you tap can be downloaded or streamed. Pages from other addresses are blocked until you allow them, and VPN only does not cover the browser
 - **Best match**: a search suggests one release, preferring the exact title, a healthy swarm and 1080p, and leaving out cinema recordings
 - **Season packs**: streaming one asks which episode to play
 - **Delete after watching (optional)**: what was started with Stream is removed once all of it has been watched; Keep or Download cancels that

@@ -610,4 +610,11 @@
     <string name="downloaded_of_total">%1$s de %2$s descargados</string>
     <string name="no_peers_yet">Aún no hay pares. Un resultado con más semillas puede empezar antes.</string>
     <string name="ready_from_start">%1$s listos desde el principio</string>
+    <string name="also_search_on">Buscar también en:</string>
+    <string name="tap_a_magnet_link">Toca un enlace magnet o un archivo torrent para añadirlo a TorApp.</string>
+    <string name="browser_not_covered_by_vpn">«Solo con VPN» no protege este navegador.</string>
+    <string name="blocked_a_page_from">Se bloqueó una página de %1$s</string>
+    <string name="open_anyway">Abrir igualmente</string>
+    <string name="only_torrent_files">Solo se pueden añadir archivos torrent.</string>
+    <string name="add_to_torapp">¿Añadir esto a TorApp?</string>
 </resources>
