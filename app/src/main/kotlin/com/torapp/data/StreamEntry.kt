@@ -19,6 +19,11 @@ data class StreamEntry(
     val complete: Boolean,
 )
 
+/** One file a player can pick. [key] identifies it to the stream server. */
+data class MediaChoice(val key: Int, val path: String, val size: Long) {
+    val name: String get() = File(path).name
+}
+
 fun mediaMime(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
     "mp4", "m4v" -> "video/mp4"
     "mkv" -> "video/x-matroska"

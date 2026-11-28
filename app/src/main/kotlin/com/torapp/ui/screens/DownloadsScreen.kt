@@ -27,6 +27,14 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PauseCircle
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.LaunchedEffect
+import com.torapp.data.MediaChoice
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -81,12 +89,20 @@ private val Bad = Color(0xFFEE7D92)
 @Composable
 fun DownloadsScreen(
     viewModel: DownloadsViewModel,
-    onStream: (String) -> Unit,
+    /** The path is null when there is only one file to play. */
+    onStream: (String, String?) -> Unit,
     onDetails: (String) -> Unit,
     onSelectFiles: (String) -> Unit,
 ) {
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     var scheduleFor by remember { mutableStateOf<DownloadRecord?>(null) }
+    var removing by remember { mutableStateOf<DownloadRecord?>(null) }
+    var picking by remember { mutableStateOf<DownloadRecord?>(null) }
+    val canPauseAll = downloads.any {
+        it.status == DownloadStatus.DOWNLOADING ||
+            (it.status == DownloadStatus.QUEUED && it.scheduledAt == null)
+    }
+    val canResumeAll = downloads.any { it.status == DownloadStatus.PAUSED }
     val active = downloads.filter {
         it.status == DownloadStatus.DOWNLOADING ||
             (it.status == DownloadStatus.QUEUED && it.scheduledAt == null)
@@ -103,6 +119,18 @@ fun DownloadsScreen(
                 seeding > 0 -> "$seeding seeding"
                 downloads.isNotEmpty() -> "${downloads.size} in the list, nothing running"
                 else -> "Nothing downloading"
+            },
+            actions = {
+                if (canPauseAll) {
+                    IconButton(onClick = viewModel::pauseAll) {
+                        Icon(Icons.Rounded.PauseCircle, contentDescription = "Pause all")
+                    }
+                }
+                if (canResumeAll) {
+                    IconButton(onClick = viewModel::resumeAll) {
+                        Icon(Icons.Rounded.PlayCircle, contentDescription = "Resume all")
+                    }
+                }
             },
         )
 
@@ -125,8 +153,14 @@ fun DownloadsScreen(
                         onPause = { viewModel.pause(record.id) },
                         onResume = { viewModel.resume(record.id) },
                         onRetry = { viewModel.retry(record.id) },
-                        onCancel = { viewModel.cancel(record.id) },
-                        onStream = { onStream(record.id) },
+                        onCancel = { removing = record },
+                        onStream = {
+                            if (record.filePaths.count { isMediaFile(it) } > 1) {
+                                picking = record
+                            } else {
+                                onStream(record.id, null)
+                            }
+                        },
                         onDetails = { onDetails(record.id) },
                         onSelectFiles = { onSelectFiles(record.id) },
                         onMoveUp = { viewModel.moveUp(record.id) },
@@ -139,6 +173,29 @@ fun DownloadsScreen(
         }
     }
 
+    removing?.let { record ->
+        RemoveDialog(
+            record = record,
+            onDismiss = { removing = null },
+            onRemove = { deleteFiles ->
+                viewModel.cancel(record.id, deleteFiles)
+                removing = null
+            },
+        )
+    }
+
+    picking?.let { record ->
+        FilePickerDialog(
+            record = record,
+            load = { viewModel.mediaChoices(record.id) },
+            onDismiss = { picking = null },
+            onPick = { path ->
+                picking = null
+                onStream(record.id, path)
+            },
+        )
+    }
+
     scheduleFor?.let { record ->
         ScheduleDialog(
             record = record,
@@ -149,6 +206,94 @@ fun DownloadsScreen(
             },
         )
     }
+}
+
+@Composable
+private fun RemoveDialog(
+    record: DownloadRecord,
+    onDismiss: () -> Unit,
+    onRemove: (deleteFiles: Boolean) -> Unit,
+) {
+    // A partial direct download is useless once removed, so that starts ticked.
+    var deleteFiles by remember(record.id) {
+        mutableStateOf(record.kind == DownloadKind.DEBRID)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Remove download?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(cleanText(record.name), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = deleteFiles, onValueChange = { deleteFiles = it }),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Checkbox(checked = deleteFiles, onCheckedChange = null)
+                    Text(
+                        if (record.status == DownloadStatus.SEEDING) {
+                            "Also delete the files and the library entry"
+                        } else {
+                            "Also delete downloaded files"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onRemove(deleteFiles) }) { Text("Remove") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun FilePickerDialog(
+    record: DownloadRecord,
+    load: () -> List<MediaChoice>,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    var choices by remember(record.id) { mutableStateOf(emptyList<MediaChoice>()) }
+    LaunchedEffect(record.id) {
+        choices = withContext(Dispatchers.IO) { load() }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Choose what to play") },
+        text = {
+            LazyColumn {
+                items(choices, key = { it.key }) { choice ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(choice.path) }
+                            .padding(vertical = 10.dp),
+                    ) {
+                        Text(
+                            choice.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            formatBytes(choice.size),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable

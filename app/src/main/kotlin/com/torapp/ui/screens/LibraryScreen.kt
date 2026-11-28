@@ -39,7 +39,22 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.torapp.data.DownloadRecord
+import com.torapp.data.DownloadStatus
+import com.torapp.data.ResumeEntry
+import com.torapp.data.ResumeStore
+import com.torapp.ui.components.VideoThumbnail
+import java.io.File
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -78,9 +93,32 @@ fun LibraryScreen(
     onNotice: (String) -> Unit,
     onExportFolder: (String) -> Unit,
     onExportDownloads: (String) -> Unit,
+    resume: ResumeStore,
+    /** (item id, file path, whether the item is still downloading) */
+    onContinue: (String, String, Boolean) -> Unit,
     focusId: String? = null,
 ) {
     val history by viewModel.history.collectAsStateWithLifecycle()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val resumeEntries by resume.entries.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
+    var sort by rememberSaveable { mutableStateOf(LibrarySort.NEWEST) }
+    val shown = remember(history, query, sort) {
+        val matching = history.filter { it.name.contains(query.trim(), ignoreCase = true) }
+        when (sort) {
+            LibrarySort.NEWEST -> matching.sortedByDescending { it.completedAt }
+            LibrarySort.NAME -> matching.sortedBy { it.name.lowercase() }
+            LibrarySort.SIZE -> matching.sortedByDescending { it.sizeBytes }
+        }
+    }
+    // Only offer what can still be opened.
+    val inProgress = remember(resumeEntries, history, downloads) {
+        resumeEntries.filter { entry ->
+            (history.any { it.id == entry.id } || downloads.any { it.id == entry.id }) &&
+                File(entry.path).isFile
+        }.take(10)
+    }
+    val showContinue = inProgress.isNotEmpty() && query.isBlank()
     val context = LocalContext.current
     var pendingDelete by remember { mutableStateOf<HistoryRecord?>(null) }
     var deleteFiles by remember { mutableStateOf(false) }
@@ -88,8 +126,8 @@ fun LibraryScreen(
     val nowSeconds = remember(history) { System.currentTimeMillis() / 1000 }
 
     LaunchedEffect(focusId, history) {
-        val target = focusId?.let { id -> history.indexOfFirst { it.id == id } } ?: -1
-        if (target >= 0) listState.animateScrollToItem(target)
+        val target = focusId?.let { id -> shown.indexOfFirst { it.id == id } } ?: -1
+        if (target >= 0) listState.animateScrollToItem(target + if (showContinue) 2 else 1)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -98,7 +136,7 @@ fun LibraryScreen(
             subtitle = if (history.isEmpty()) "Finished downloads live here" else "${history.size} finished",
         )
 
-        if (history.isEmpty()) {
+        if (history.isEmpty() && !showContinue) {
             EmptyState(
                 icon = Icons.Rounded.VideoLibrary,
                 title = "Your library is empty",
@@ -111,7 +149,54 @@ fun LibraryScreen(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(history, key = { it.id }) { record ->
+                if (history.isNotEmpty()) {
+                    item(key = "filters") {
+                        Column {
+                            OutlinedTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                placeholder = { Text("Search library") },
+                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                trailingIcon = {
+                                    if (query.isNotEmpty()) {
+                                        IconButton(onClick = { query = "" }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                shape = MaterialTheme.shapes.extraLarge,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                LibrarySort.entries.forEach { option ->
+                                    FilterChip(
+                                        selected = sort == option,
+                                        onClick = { sort = option },
+                                        label = { Text(option.label) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (showContinue) {
+                    item(key = "continue-watching") {
+                        ContinueRow(inProgress, history, downloads, onContinue)
+                    }
+                }
+                if (shown.isEmpty() && history.isNotEmpty()) {
+                    item(key = "no-matches") {
+                        Text(
+                            "Nothing in the library matches \"$query\".",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                items(shown, key = { it.id }) { record ->
                     LibraryCard(
                         record = record,
                         nowSeconds = nowSeconds,
@@ -215,12 +300,22 @@ private fun LibraryCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            FilledTonalIconButton(
-                onClick = onPlay,
-                enabled = media.isNotEmpty(),
-                modifier = Modifier.size(48.dp),
+            Box(
+                modifier = Modifier
+                    .size(width = 88.dp, height = 56.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(enabled = media.isNotEmpty(), onClick = onPlay),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play")
+                VideoThumbnail(media.firstOrNull(), Modifier.matchParentSize())
+                if (media.isNotEmpty()) {
+                    Icon(
+                        Icons.Rounded.PlayCircle,
+                        contentDescription = "Play",
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -335,6 +430,55 @@ private fun LibraryCard(
                             menu = false
                             onDelete()
                         },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private enum class LibrarySort(val label: String) {
+    NEWEST("Newest"),
+    NAME("Name"),
+    SIZE("Size"),
+}
+
+@Composable
+private fun ContinueRow(
+    entries: List<ResumeEntry>,
+    history: List<HistoryRecord>,
+    downloads: List<DownloadRecord>,
+    onContinue: (String, String, Boolean) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Continue watching", style = MaterialTheme.typography.titleMedium)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(entries, key = { "${it.id}|${it.path}" }) { entry ->
+                // Streamed while the item is still in the queue and unfinished.
+                val streaming = downloads.any {
+                    it.id == entry.id && it.status != DownloadStatus.SEEDING
+                } || history.none { it.id == entry.id }
+                Column(
+                    modifier = Modifier
+                        .width(168.dp)
+                        .clickable { onContinue(entry.id, entry.path, streaming) },
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    VideoThumbnail(
+                        File(entry.path),
+                        Modifier
+                            .size(width = 168.dp, height = 94.dp)
+                            .clip(RoundedCornerShape(10.dp)),
+                    )
+                    LinearProgressIndicator(
+                        progress = { entry.fraction },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        cleanText(File(entry.path).nameWithoutExtension),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

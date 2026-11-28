@@ -71,15 +71,15 @@ class StreamServer(
     }
 
     /**
-     * URL for the largest playable file of [id]. Returns null until metadata and
+     * URL for one playable file of [id]. Returns null until metadata and
      * at least one playable file exist; the player can then issue Range requests
      * while the download continues.
      */
-    fun urlFor(id: String, mediaIndex: Int = 0): String? {
+    fun urlFor(id: String, mediaKey: Int = DownloadRepository.DEFAULT_MEDIA): String? {
         val info = ensureStarted() ?: return null
-        val entry = repository.streamEntry(id, mediaIndex) ?: return null
+        val entry = repository.streamEntry(id, mediaKey) ?: return null
         val name = URLEncoder.encode(entry.name, "UTF-8").replace("+", "%20")
-        return "http://127.0.0.1:${info.port}/s/${info.token}/$id/$mediaIndex/$name"
+        return "http://127.0.0.1:${info.port}/s/${info.token}/$id/${entry.mediaIndex}/$name"
     }
 
     @Synchronized
@@ -134,7 +134,7 @@ class StreamServer(
                     sendError(socket, 404, "Not Found", "bad id")
                     return
                 }
-                val mediaIndex = segments[3].toIntOrNull() ?: 0
+                val mediaIndex = segments[3].toIntOrNull() ?: DownloadRepository.DEFAULT_MEDIA
                 val initial = repository.streamEntry(id, mediaIndex)
                 if (initial == null) {
                     sendError(socket, 404, "Not Found", "no playable file")

@@ -175,6 +175,10 @@ class LibtorrentEngine : TorrentEngine {
         runCatching { pieces.prioritize(id, fileIndex, byteOffset) { handle(id) } }
     }
 
+    override fun warmUp(id: String, fileIndex: Int) {
+        runCatching { pieces.warmUp(id, fileIndex) { handle(id) } }
+    }
+
     override fun isRangeAvailable(
         id: String,
         fileIndex: Int,

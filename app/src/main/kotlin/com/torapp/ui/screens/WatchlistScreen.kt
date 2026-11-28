@@ -14,6 +14,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -53,7 +56,8 @@ fun WatchlistScreen(
 ) {
     val rules by viewModel.rules.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
-    var showAdd by remember { mutableStateOf(false) }
+    // A blank rule is a new one; null means the dialog is closed.
+    var editing by remember { mutableStateOf<WatchRule?>(null) }
 
     LaunchedEffect(message) {
         message?.let {
@@ -80,7 +84,7 @@ fun WatchlistScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            IconButton(onClick = { showAdd = true }) {
+            IconButton(onClick = { editing = WatchRule(id = "", name = "") }) {
                 Icon(Icons.Rounded.Add, contentDescription = "Add rule")
             }
         }
@@ -103,18 +107,20 @@ fun WatchlistScreen(
                         onToggle = { viewModel.toggle(rule.id, it) },
                         onRun = { viewModel.runNow(rule.id) },
                         onDelete = { viewModel.delete(rule.id) },
+                        onEdit = { editing = rule },
                     )
                 }
             }
         }
     }
 
-    if (showAdd) {
-        AddWatchRuleDialog(
-            onDismiss = { showAdd = false },
-            onAdd = { name, query, feed, minSeeders, interval ->
-                viewModel.add(name, query, feed, minSeeders, interval)
-                showAdd = false
+    editing?.let { rule ->
+        WatchRuleDialog(
+            initial = rule,
+            onDismiss = { editing = null },
+            onSave = {
+                viewModel.save(it)
+                editing = null
             },
         )
     }
@@ -126,6 +132,7 @@ private fun WatchRuleCard(
     onToggle: (Boolean) -> Unit,
     onRun: () -> Unit,
     onDelete: () -> Unit,
+    onEdit: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -156,11 +163,26 @@ private fun WatchRuleCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val filters = listOf(
+                "Quality" to rule.quality,
+                "Must include" to rule.includeWords,
+                "Exclude" to rule.excludeWords,
+            ).filter { it.second.isNotBlank() }
+            if (filters.isNotEmpty()) {
+                Text(
+                    filters.joinToString(" · ") { "${it.first}: ${it.second}" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onRun) {
                     Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
                     Text("Run now")
+                }
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.Rounded.Edit, contentDescription = "Edit rule")
                 }
                 IconButton(onClick = onDelete) {
                     Icon(Icons.Rounded.Delete, contentDescription = "Delete rule")
@@ -171,43 +193,47 @@ private fun WatchRuleCard(
 }
 
 @Composable
-private fun AddWatchRuleDialog(
+private fun WatchRuleDialog(
+    initial: WatchRule,
     onDismiss: () -> Unit,
-    onAdd: (name: String, query: String, feed: String, minSeeders: Int, interval: Int) -> Unit,
+    onSave: (WatchRule) -> Unit,
 ) {
-    var name by remember { mutableStateOf("") }
-    var query by remember { mutableStateOf("") }
-    var feed by remember { mutableStateOf("") }
-    var minSeeders by remember { mutableStateOf("1") }
-    var interval by remember { mutableStateOf("60") }
+    val isNew = initial.id.isBlank()
+    var name by remember { mutableStateOf(initial.name) }
+    var query by remember { mutableStateOf(initial.query) }
+    var feed by remember { mutableStateOf(initial.feedUrl) }
+    var quality by remember { mutableStateOf(initial.quality) }
+    var include by remember { mutableStateOf(initial.includeWords) }
+    var exclude by remember { mutableStateOf(initial.excludeWords) }
+    var minSeeders by remember { mutableStateOf(initial.minSeeders.toString()) }
+    var interval by remember { mutableStateOf(initial.intervalMinutes.toString()) }
     val valid = query.isNotBlank() || feed.isNotBlank()
+
+    @Composable
+    fun field(value: String, label: String, onChange: (String) -> Unit) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onChange,
+            label = { Text(label) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New watch rule") },
+        title = { Text(if (isNew) "New watch rule" else "Edit watch rule") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Name (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Search query") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = feed,
-                    onValueChange = { feed = it },
-                    label = { Text("Or RSS feed URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                field(name, "Name (optional)") { name = it }
+                field(query, "Search query") { query = it }
+                field(feed, "Or RSS feed URL") { feed = it }
+                field(quality, "Quality, any of (e.g. 1080p, 720p)") { quality = it }
+                field(include, "Title must include") { include = it }
+                field(exclude, "Exclude words (e.g. cam, ts)") { exclude = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = minSeeders,
@@ -227,7 +253,7 @@ private fun AddWatchRuleDialog(
                     )
                 }
                 Text(
-                    "Checks run while TorApp is running. RSS feeds must contain magnet links.",
+                    "RSS feeds must contain magnet links. Seeders apply to searches only.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -237,15 +263,20 @@ private fun AddWatchRuleDialog(
             Button(
                 enabled = valid,
                 onClick = {
-                    onAdd(
-                        name,
-                        query,
-                        feed,
-                        minSeeders.toIntOrNull() ?: 1,
-                        interval.toIntOrNull() ?: 60,
+                    onSave(
+                        initial.copy(
+                            name = name,
+                            query = query,
+                            feedUrl = feed,
+                            quality = quality.trim(),
+                            includeWords = include.trim(),
+                            excludeWords = exclude.trim(),
+                            minSeeders = minSeeders.toIntOrNull() ?: 1,
+                            intervalMinutes = interval.toIntOrNull() ?: 60,
+                        ),
                     )
                 },
-            ) { Text("Add") }
+            ) { Text(if (isNew) "Add" else "Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

@@ -551,15 +551,20 @@ class DownloadRepository(
         ensureService()
     }
 
-    fun cancel(id: String) {
+    /**
+     * Remove a queue entry. [deleteFiles] null keeps the default: partial
+     * direct downloads are deleted, torrent data stays on disk.
+     */
+    fun cancel(id: String, deleteFiles: Boolean? = null) {
         val record = _downloads.value.firstOrNull { it.id == id } ?: return
         if (record.status == DownloadStatus.SEEDING) {
-            stopSeeding(id)
+            // A seeding row is also a library item; deleting its files removes both.
+            if (deleteFiles == true) removeHistory(id, true) else stopSeeding(id)
             return
         }
         if (record.kind == DownloadKind.DEBRID) {
             directJobs[id]?.cancel()
-            runCatching { targetFor(record).delete() }
+            if (deleteFiles != false) runCatching { targetFor(record).delete() }
             _downloads.update { list -> list.filterNot { it.id == id } }
             schedulePersist()
             ensureService()
@@ -568,8 +573,31 @@ class DownloadRepository(
         if (_downloads.value.none { it.id == id }) return
         engine.remove(id)
         _downloads.update { list -> list.filterNot { it.id == id } }
+        // Files shared with a finished copy in the library are left alone.
+        if (deleteFiles == true && _history.value.none { it.id == id }) {
+            scope.launch(Dispatchers.IO) {
+                // Removal is asynchronous; let libtorrent close the files first.
+                delay(1_500)
+                deleteFileList(record.dir, record.filePaths)
+            }
+        }
         schedulePersist()
         promote()
+    }
+
+    /** Delete torrent files inside [dir], then any folders that leaves empty. */
+    private fun deleteFileList(dir: String, paths: List<String>) {
+        val root = runCatching { File(dir).canonicalFile }.getOrNull() ?: return
+        paths.forEach { path ->
+            val file = runCatching { File(root, path).canonicalFile }.getOrNull()
+                ?: return@forEach
+            if (!file.path.startsWith(root.path + File.separator)) return@forEach
+            file.delete()
+            var parent = file.parentFile
+            while (parent != null && parent != root && parent.delete()) {
+                parent = parent.parentFile
+            }
+        }
     }
 
     fun retry(id: String) {
@@ -760,14 +788,25 @@ class DownloadRepository(
      * items are assumed complete (libtorrent verified them); active downloads
      * report a contiguous available prefix from the piece bitfield.
      */
-    fun streamEntry(id: String, mediaIndex: Int): StreamEntry? {        val download = _downloads.value.firstOrNull { it.id == id }
+    /**
+     * Resolve one playable file for the local stream server. [mediaKey] comes
+     * from [mediaChoices]; [DEFAULT_MEDIA] picks the largest file.
+     */
+    fun streamEntry(id: String, mediaKey: Int = DEFAULT_MEDIA): StreamEntry? {
+        val download = _downloads.value.firstOrNull { it.id == id }
         val history = _history.value.firstOrNull { it.id == id }
-        if (download == null && history == null) return null
-        val dir = download?.dir ?: history!!.dir
-        val paths = download?.filePaths ?: history!!.filePaths
-        val displayName = history?.name ?: download!!.name
-        val media = mediaPaths(dir, paths, displayName)
-        val selected = media.getOrNull(mediaIndex) ?: return null
+        val dir = download?.dir ?: history?.dir ?: return null
+        val media = mediaPaths(
+            id = id,
+            dir = dir,
+            paths = download?.filePaths ?: history?.filePaths.orEmpty(),
+            displayName = history?.name ?: download?.name.orEmpty(),
+        )
+        val selected = if (mediaKey == DEFAULT_MEDIA) {
+            media.maxByOrNull { it.size }
+        } else {
+            media.firstOrNull { it.key == mediaKey }
+        } ?: return null
         val file = File(dir, selected.path)
         if (!file.isFile) return null
         // An item being downloaded again is in history but not complete.
@@ -786,7 +825,7 @@ class DownloadRepository(
         }
         return StreamEntry(
             id = id,
-            mediaIndex = mediaIndex,
+            mediaIndex = selected.key,
             torrentFileIndex = selected.torrentIndex,
             file = file,
             name = file.name,
@@ -795,6 +834,29 @@ class DownloadRepository(
             available = available,
             complete = complete,
         )
+    }
+
+    /** The playable files of a queued or finished item, in episode order. */
+    fun mediaChoices(id: String): List<MediaChoice> {
+        val download = _downloads.value.firstOrNull { it.id == id }
+        val history = _history.value.firstOrNull { it.id == id }
+        val dir = download?.dir ?: history?.dir ?: return emptyList()
+        return mediaPaths(
+            id = id,
+            dir = dir,
+            paths = download?.filePaths ?: history?.filePaths.orEmpty(),
+            displayName = history?.name ?: download?.name.orEmpty(),
+        )
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.path })
+            .map { MediaChoice(it.key, File(dir, it.path).absolutePath, it.size) }
+    }
+
+    /** Fetch the start and end of a file first, so that playback can begin sooner. */
+    fun warmUpStream(id: String, torrentFileIndex: Int) {
+        if (torrentFileIndex < 0) return
+        if (_downloads.value.any { it.id == id }) {
+            engine.warmUp(id, torrentFileIndex)
+        }
     }
 
     fun prioritizeStream(id: String, torrentFileIndex: Int, byteOffset: Long) {
@@ -906,22 +968,38 @@ class DownloadRepository(
         )
     }
 
-    private data class MediaPath(val torrentIndex: Int, val path: String, val size: Long)
-    private fun mediaPaths(dir: String, paths: List<String>, displayName: String): List<MediaPath> {
+    private data class MediaPath(
+        val key: Int,
+        val torrentIndex: Int,
+        val path: String,
+        val size: Long,
+    )
+
+    private fun mediaPaths(
+        id: String,
+        dir: String,
+        paths: List<String>,
+        displayName: String,
+    ): List<MediaPath> {
         val root = File(dir)
         val fromPaths = paths.mapIndexedNotNull { index, path ->
-            if (isMediaFile(path)) MediaPath(index, path, File(root, path).length()) else null
+            if (!isMediaFile(path)) return@mapIndexedNotNull null
+            // A partly downloaded file is shorter than its real size on disk.
+            val size = engine.fileAvailability(id, index)?.totalBytes
+                ?: File(root, path).length()
+            MediaPath(index, index, path, size)
         }
-        if (fromPaths.isNotEmpty()) return fromPaths.sortedByDescending { it.size }
+        if (fromPaths.isNotEmpty()) return fromPaths
 
         val base = File(root, displayName)
         val scanRoot = if (base.isDirectory) base else root
         return scanRoot.walkTopDown()
             .maxDepth(3)
             .filter { it.isFile && isMediaFile(it.name) }
-            .map { MediaPath(-1, it.relativeTo(root).path, it.length()) }
-            .sortedByDescending { it.size }
+            .map { it.relativeTo(root).path to it.length() }
             .toList()
+            .sortedBy { it.first }
+            .mapIndexed { index, (path, size) -> MediaPath(SCANNED_KEYS + index, -1, path, size) }
     }
 
     /** Flush queue and history off the main thread, e.g. when the app backgrounds. */
@@ -1400,6 +1478,12 @@ class DownloadRepository(
                         filePaths = event.filePaths,
                     )
                 }
+                if (updated != null && updated.status != DownloadStatus.SELECTING) {
+                    event.filePaths.indices
+                        .filter { isMediaFile(event.filePaths[it]) }
+                        .maxByOrNull { engine.fileAvailability(event.id, it)?.totalBytes ?: 0L }
+                        ?.let { engine.warmUp(event.id, it) }
+                }
                 if (updated?.status == DownloadStatus.SELECTING) {
                     val ignored = List(event.filePaths.size) { FilePriority.IGNORE }
                     engine.setFilePriorities(event.id, ignored)
@@ -1541,9 +1625,11 @@ class DownloadRepository(
         return magnet + extra.joinToString("") { "&tr=${percentEncode(it)}" }
     }
 
-    private companion object {
-        const val POLL_MS = 500L
-        const val PERSIST_DEBOUNCE_MS = 300L
-        const val HISTORY_MAX = 500
+    companion object {
+        const val DEFAULT_MEDIA = -1
+        private const val SCANNED_KEYS = 1_000_000
+        private const val POLL_MS = 500L
+        private const val PERSIST_DEBOUNCE_MS = 300L
+        private const val HISTORY_MAX = 500
     }
 }

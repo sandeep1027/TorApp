@@ -28,6 +28,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -125,6 +127,11 @@ fun SearchScreen(
     onChooseFiles: (TorrentResult) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val recent by viewModel.recentSearches.collectAsStateWithLifecycle()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val library by viewModel.library.collectAsStateWithLifecycle()
+    val queuedIds = remember(downloads) { downloads.map { it.id.lowercase() }.toSet() }
+    val libraryIds = remember(library) { library.map { it.id.lowercase() }.toSet() }
     val results = remember(state) { viewModel.visibleResults(state) }
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
@@ -213,6 +220,30 @@ fun SearchScreen(
                         },
                     ),
                 )
+
+                // Offered while the box is empty.
+                if (state.query.isEmpty() && recent.isNotEmpty()) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(recent, key = { it }) { query ->
+                            AssistChip(
+                                onClick = {
+                                    keyboard?.hide()
+                                    viewModel.searchRecent(query)
+                                },
+                                label = { Text(truncate(query, 24)) },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.History, null, Modifier.size(18.dp))
+                                },
+                            )
+                        }
+                        item(key = "clear-recent") {
+                            TextButton(onClick = viewModel::clearRecentSearches) { Text("Clear") }
+                        }
+                    }
+                }
 
                 Spacer(Modifier.height(10.dp))
 
@@ -325,8 +356,15 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(results, key = { it.infoHash }) { result ->
+                        val hash = result.infoHash.lowercase()
                         ResultCard(
                             result = result,
+                            added = when (hash) {
+                                in queuedIds -> "In downloads"
+                                in libraryIds -> "In library"
+                                else -> null
+                            },
+                            canDownload = hash !in queuedIds,
                             nowSeconds = nowSeconds,
                             onClick = { selected = result },
                             onDownload = {
@@ -486,6 +524,8 @@ private fun SourceStatusChip(id: SourceId, status: SourceStatus) {
 @Composable
 private fun ResultCard(
     result: TorrentResult,
+    added: String?,
+    canDownload: Boolean,
     nowSeconds: Long,
     onClick: () -> Unit,
     onDownload: () -> Unit,
@@ -514,6 +554,13 @@ private fun ResultCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    if (added != null) {
+                        Text(
+                            text = added,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Good,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(7.dp))
                 Text(
@@ -539,8 +586,15 @@ private fun ResultCard(
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                FilledIconButton(onClick = onDownload, modifier = Modifier.size(44.dp)) {
-                    Icon(Icons.Rounded.Download, contentDescription = "Download")
+                FilledIconButton(
+                    onClick = onDownload,
+                    enabled = canDownload,
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        if (added != null) Icons.Rounded.Check else Icons.Rounded.Download,
+                        contentDescription = added ?: "Download",
+                    )
                 }
             }
         }

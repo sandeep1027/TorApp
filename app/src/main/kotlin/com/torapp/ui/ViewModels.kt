@@ -7,6 +7,7 @@ import com.torapp.data.AppSettings
 import com.torapp.data.DownloadRepository
 import com.torapp.data.DownloadStatus
 import com.torapp.data.PlayerPreference
+import com.torapp.data.SearchHistory
 import com.torapp.data.SettingsStore
 import com.torapp.data.ThemeMode
 import com.torapp.data.WatchManager
@@ -65,8 +66,15 @@ class SearchViewModel(
     private val registry: SourceRegistry,
     private val repository: DownloadRepository,
     private val settings: SettingsStore,
+    private val searchHistory: SearchHistory,
     private val cache: SearchCache = SearchCache(),
 ) : ViewModel() {
+    val recentSearches = searchHistory.queries
+    val downloads = repository.downloads
+    val library = repository.history
+
+    fun clearRecentSearches() = searchHistory.clear()
+
     private val _state = MutableStateFlow(SearchUiState(hideDead = settings.current.hideDead))
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
 
@@ -93,7 +101,13 @@ class SearchViewModel(
     }
 
     fun submit() {
+        searchHistory.add(_state.value.query)
         search(_state.value.query)
+    }
+
+    fun searchRecent(query: String) {
+        setQuery(query)
+        submit()
     }
 
     fun search(query: String) {
@@ -250,7 +264,10 @@ class DownloadsViewModel(private val repository: DownloadRepository) : ViewModel
 
     fun pause(id: String) = repository.pause(id)
     fun resume(id: String) = repository.resume(id)
-    fun cancel(id: String) = repository.cancel(id)
+    fun cancel(id: String, deleteFiles: Boolean) = repository.cancel(id, deleteFiles)
+    fun pauseAll() = repository.pauseAll()
+    fun resumeAll() = repository.resumeAll()
+    fun mediaChoices(id: String) = repository.mediaChoices(id)
     fun retry(id: String) = repository.retry(id)
     fun removeHistory(id: String, deleteFiles: Boolean) = repository.removeHistory(id, deleteFiles)
     fun addMagnet(input: String): Boolean = repository.addMagnet(input)
@@ -432,21 +449,23 @@ class WatchlistViewModel(private val manager: WatchManager) : ViewModel() {
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
-    fun add(name: String, query: String, feedUrl: String, minSeeders: Int, intervalMinutes: Int) {
-        val label = name.ifBlank {
-            query.ifBlank { feedUrl.substringAfterLast('/').ifBlank { "Watchlist rule" } }
-        }
-        manager.add(
-            WatchRule(
-                id = java.util.UUID.randomUUID().toString(),
-                name = label,
-                query = query.trim(),
-                feedUrl = feedUrl.trim(),
-                minSeeders = minSeeders.coerceAtLeast(0),
-                intervalMinutes = intervalMinutes.coerceIn(15, 1440),
-            ),
+    /** Add [rule], or save it over the rule with the same id. */
+    fun save(rule: WatchRule) {
+        val editing = rules.value.any { it.id == rule.id }
+        val cleaned = rule.copy(
+            id = rule.id.ifBlank { java.util.UUID.randomUUID().toString() },
+            name = rule.name.trim().ifBlank {
+                rule.query.trim().ifBlank {
+                    rule.feedUrl.substringAfterLast('/').ifBlank { "Watchlist rule" }
+                }
+            },
+            query = rule.query.trim(),
+            feedUrl = rule.feedUrl.trim(),
+            minSeeders = rule.minSeeders.coerceAtLeast(0),
+            intervalMinutes = rule.intervalMinutes.coerceIn(15, 1440),
         )
-        _message.value = "Watchlist rule added"
+        manager.save(cleaned)
+        _message.value = if (editing) "Watchlist rule saved" else "Watchlist rule added"
     }
 
     fun toggle(id: String, enabled: Boolean) = manager.setEnabled(id, enabled)
@@ -472,7 +491,12 @@ class AppViewModelFactory(
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T = when {
         modelClass.isAssignableFrom(SearchViewModel::class.java) ->
-            SearchViewModel(container.sourceRegistry, container.repository, container.settings) as T
+            SearchViewModel(
+                container.sourceRegistry,
+                container.repository,
+                container.settings,
+                container.searchHistory,
+            ) as T
         modelClass.isAssignableFrom(DownloadsViewModel::class.java) ->
             DownloadsViewModel(container.repository) as T
         modelClass.isAssignableFrom(SettingsViewModel::class.java) ->

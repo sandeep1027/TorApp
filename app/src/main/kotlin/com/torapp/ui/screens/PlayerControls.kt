@@ -38,6 +38,9 @@ import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -117,6 +120,7 @@ internal data class StreamStatus(
         }
 }
 
+private const val SKIP_INTRO_MS = 85_000L
 private val Scrim = Color.Black
 private val Muted = Color.White.copy(alpha = 0.7f)
 
@@ -270,6 +274,7 @@ internal fun PlayerControlsOverlay(
     onSettings: () -> Unit,
     onResize: () -> Unit,
     onPip: () -> Unit,
+    onLock: () -> Unit,
 ) {
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
         Box(
@@ -321,6 +326,7 @@ internal fun PlayerControlsOverlay(
                 if (showPip) {
                     ControlButton(Icons.Rounded.PictureInPictureAlt, "Picture in picture", onPip)
                 }
+                ControlButton(Icons.Rounded.Lock, "Lock controls", onLock)
                 ControlButton(Icons.Rounded.Settings, "Playback settings", onSettings)
             }
 
@@ -399,6 +405,10 @@ internal fun PlayerControlsOverlay(
                         }
                     }
                     Spacer(Modifier.weight(1f))
+                    // The usual length of a series opening.
+                    TextButton(onClick = { onSeekBy(SKIP_INTRO_MS) }) {
+                        Text("+85s", color = Color.White)
+                    }
                     TextButton(onClick = onResize) {
                         Icon(
                             Icons.Rounded.AspectRatio,
@@ -531,6 +541,30 @@ private fun SeekBar(
             radius = if (dragging || focused) 11.dp.toPx() else 7.dp.toPx(),
             center = Offset(inset + width * fraction(position), center.y),
         )
+    }
+}
+
+/** Blocks touches while locked; a tap reveals the unlock button. */
+@Composable
+internal fun LockedOverlay(unlockVisible: Boolean, onTap: () -> Unit, onUnlock: () -> Unit) {
+    val tap by rememberUpdatedState(onTap)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures { tap() } },
+    ) {
+        if (unlockVisible) {
+            Button(
+                onClick = onUnlock,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 32.dp),
+            ) {
+                Icon(Icons.Rounded.LockOpen, contentDescription = null)
+                Text("  Unlock")
+            }
+        }
     }
 }
 

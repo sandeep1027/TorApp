@@ -102,6 +102,12 @@ import com.torapp.R
 import com.torapp.TorApp
 import com.torapp.data.resolveMediaFiles
 import com.torapp.data.SubtitleResult
+import com.torapp.data.DownloadRepository
+import com.torapp.data.MediaChoice
+import com.torapp.core.format.formatBytes
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.media3.exoplayer.DefaultLoadControl
 import com.torapp.data.DownloadStatus
 import com.torapp.stream.StreamServer
 import com.torapp.core.format.formatBytesPerSec
@@ -132,6 +138,8 @@ fun PlayerScreen(
     stream: Boolean = false,
     directUrl: String? = null,
     directTitle: String? = null,
+    /** File to open first, for a chosen episode or "Continue watching". */
+    startPath: String? = null,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit = {},
 ) {
@@ -150,24 +158,43 @@ fun PlayerScreen(
     }
     // Resolving touches the torrent engine and disk, so it stays off the main
     // thread, and it retries until a magnet has its metadata and a file.
-    var streamSource by remember(stream, id) { mutableStateOf<Pair<String, File>?>(null) }
+    var streamSource by remember(stream, id) { mutableStateOf<StreamSource?>(null) }
+    var streamKey by rememberSaveable(id) { mutableStateOf<Int?>(null) }
+    var streamChoices by remember(id) { mutableStateOf<List<MediaChoice>>(emptyList()) }
     var downloadedShare by remember(stream, id) { mutableFloatStateOf(0f) }
-    LaunchedEffect(stream, id) {
+    LaunchedEffect(stream, id, streamKey) {
         if (!stream) return@LaunchedEffect
+        var warmed = false
         while (true) {
-            withContext(Dispatchers.IO) {
-                val entry = container.repository.streamEntry(id, 0) ?: return@withContext null
-                val url = container.streamServer.urlFor(id, 0) ?: return@withContext null
+            val repository = container.repository
+            streamChoices = withContext(Dispatchers.IO) { repository.mediaChoices(id) }
+            val wanted = streamKey
+                ?: streamChoices.firstOrNull { it.path == startPath }?.key
+            val resolved = withContext(Dispatchers.IO) {
+                val key = wanted ?: DownloadRepository.DEFAULT_MEDIA
+                // A skipped file has nothing on disk until it is asked for.
+                repository.prioritizeStream(id, key, 0)
+                val entry = repository.streamEntry(id, key) ?: return@withContext null
+                val url = container.streamServer.urlFor(id, entry.mediaIndex)
+                    ?: return@withContext null
+                if (!warmed) {
+                    repository.warmUpStream(id, entry.torrentFileIndex)
+                    warmed = true
+                }
                 url to entry
-            }?.let { (url, entry) ->
-                if (streamSource == null) streamSource = url to entry.file
+            }
+            if (resolved != null) {
+                val (url, entry) = resolved
+                if (streamSource?.key != entry.mediaIndex) {
+                    streamSource = StreamSource(entry.mediaIndex, url, entry.file)
+                }
                 downloadedShare = (entry.available.toFloat() / entry.size).coerceIn(0f, 1f)
             }
             delay(1_000)
         }
     }
-    val streamUrl = streamSource?.first
-    val streamFile = streamSource?.second
+    val streamUrl = streamSource?.url
+    val streamFile = streamSource?.file
     val streamStatus = downloadRecord
         ?.takeIf { stream && it.status != DownloadStatus.SEEDING }
         ?.let {
@@ -183,7 +210,8 @@ fun PlayerScreen(
     val mediaItems = remember(files, streamUrl, directUrl, streamFile, recordTitle) {
         when {
             directUrl != null -> listOf(buildMediaItem(Uri.parse(directUrl), null, recordTitle))
-            stream && streamUrl != null -> listOf(buildMediaItem(Uri.parse(streamUrl), streamFile, recordTitle))
+            stream && streamUrl != null ->
+                listOf(buildMediaItem(Uri.parse(streamUrl), streamFile, recordTitle))
             else -> files.map { file -> buildMediaItem(Uri.fromFile(file), file, file.name) }
         }
     }
@@ -251,6 +279,8 @@ fun PlayerScreen(
     var dragPosition by remember { mutableStateOf<Long?>(null) }
     var gestureMode by remember { mutableStateOf<GestureMode?>(null) }
     var gestureText by remember { mutableStateOf("") }
+    var locked by remember { mutableStateOf(false) }
+    var unlockVisible by remember { mutableStateOf(false) }
 
     if (!isDirect && historyRecord == null && downloadRecord == null) {
         EmptyState(
@@ -310,6 +340,12 @@ fun PlayerScreen(
             OffsetRenderersFactory(context) { subtitleOffsetState.micros() },
         )
         if (stream) {
+            // Start as soon as a little is buffered; the rest arrives behind it.
+            builder.setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(50_000, 50_000, 1_000, 2_000)
+                    .build(),
+            )
             val http = DefaultHttpDataSource.Factory()
                 .setReadTimeoutMs((StreamServer.STALL_TIMEOUT_MS + 30_000L).toInt())
             builder.setMediaSourceFactory(
@@ -329,8 +365,62 @@ fun PlayerScreen(
         nextCountdown = null
     }
 
+    val resumePrefs = remember {
+        context.getSharedPreferences("torapp_resume", Context.MODE_PRIVATE)
+    }
+    val resumeId = id.ifBlank { directTitle ?: "direct" }
+    var resumeLoadedFor by remember { mutableStateOf<String?>(null) }
+    fun savePosition() {
+        val path = player.currentMediaItem?.mediaId ?: return
+        // Until the saved position has been applied, it must not be overwritten.
+        if (resumeLoadedFor != path) return
+        val length = player.duration
+        val at = player.currentPosition
+        if (length <= 0 || at < 5_000L) return
+        container.resume.save(resumeId, path, at, length)
+    }
+
+    // In a stream the playlist is the torrent's file list; otherwise it is the
+    // player's own. Both are read from state, so the listener sees current values.
+    fun streamIndex(): Int = streamChoices.indexOfFirst { it.key == streamSource?.key }
+    fun hasNext(): Boolean = if (stream) {
+        streamIndex() in 0 until streamChoices.lastIndex
+    } else {
+        player.hasNextMediaItem()
+    }
+
+    fun openStreamFile(key: Int) {
+        cancelNextCountdown()
+        savePosition()
+        error = null
+        streamKey = key
+    }
+
+    fun playNextNow() {
+        cancelNextCountdown()
+        if (!hasNext()) return
+        if (stream) {
+            openStreamFile(streamChoices[streamIndex() + 1].key)
+        } else {
+            savePosition()
+            player.seekToNextMediaItem()
+            player.play()
+        }
+    }
+
+    fun playPrevious() {
+        cancelNextCountdown()
+        if (stream) {
+            streamChoices.getOrNull(streamIndex() - 1)?.let { openStreamFile(it.key) }
+        } else {
+            savePosition()
+            player.seekToPreviousMediaItem()
+            player.play()
+        }
+    }
+
     fun startNextCountdown() {
-        if (!player.hasNextMediaItem()) return
+        if (!hasNext()) return
         cancelNextCountdown()
         countdownJob = playerScope.launch {
             for (remaining in 5 downTo 1) {
@@ -338,34 +428,10 @@ fun PlayerScreen(
                 delay(1_000)
             }
             nextCountdown = null
-            if (player.hasNextMediaItem()) {
-                player.seekToNextMediaItem()
-                player.play()
-            }
+            // This job is the one playNextNow() would cancel.
+            countdownJob = null
+            playNextNow()
         }
-    }
-
-    fun playNextNow() {
-        cancelNextCountdown()
-        if (player.hasNextMediaItem()) {
-            player.seekToNextMediaItem()
-            player.play()
-        }
-    }
-    val resumePrefs = remember {
-        context.getSharedPreferences("torapp_resume", Context.MODE_PRIVATE)
-    }
-    val resumeId = id.ifBlank { directTitle ?: "direct" }
-    var resumeLoadedFor by remember { mutableIntStateOf(-1) }
-    fun resumeKey(index: Int): String = "$resumeId:${index.coerceAtLeast(0)}"
-    fun savePosition() {
-        if (player.playbackState != Player.STATE_READY) return
-        val duration = player.duration
-        val position = player.currentPosition
-        val value = if (duration > 0 && position >= duration - 10_000) 0L else position
-        resumePrefs.edit()
-            .putLong(resumeKey(player.currentMediaItemIndex), value.coerceAtLeast(0L))
-            .apply()
     }
 
     fun subtitleMime(uri: Uri): String {
@@ -384,6 +450,8 @@ fun PlayerScreen(
                 Intent.FLAG_GRANT_READ_URI_PERMISSION,
             )
         }
+        // Replacing the item restores the saved position, so save this one first.
+        savePosition()
         val index = player.currentMediaItemIndex
         val current = player.currentMediaItem ?: return
         val config = MediaItem.SubtitleConfiguration.Builder(uri)
@@ -485,7 +553,8 @@ fun PlayerScreen(
         val listener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 currentIndex = player.currentMediaItemIndex.coerceAtLeast(0)
-                resumeLoadedFor = -1
+                resumeLoadedFor = null
+                error = null
                 cancelNextCountdown()
             }
 
@@ -499,19 +568,27 @@ fun PlayerScreen(
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     val index = player.currentMediaItemIndex
-                    if (resumeLoadedFor != index) {
-                        val saved = resumePrefs.getLong(resumeKey(index), 0L)
+                    val path = player.currentMediaItem?.mediaId
+                    if (path != null && resumeLoadedFor != path) {
+                        // Older versions stored positions by playlist index.
+                        val saved = container.resume.position(resumeId, path)
+                            ?: resumePrefs.getLong("$resumeId:$index", 0L)
+                        resumePrefs.edit().remove("$resumeId:$index").apply()
                         if (saved > 3_000L) player.seekTo(index, saved)
-                        resumeLoadedFor = index
+                        resumeLoadedFor = path
                     }
                 }
-                if (playbackState == Player.STATE_ENDED) startNextCountdown()
+                if (playbackState == Player.STATE_ENDED) {
+                    savePosition()
+                    startNextCountdown()
+                }
             }
 
             // pauseAtEndOfMediaItems stops between files without ever reaching
             // STATE_ENDED, so this is what starts the countdown mid-playlist.
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                    savePosition()
                     startNextCountdown()
                 }
             }
@@ -563,12 +640,10 @@ fun PlayerScreen(
         fun onFileFinished() {
             val record = historyRecord ?: return
             if (!appSettings.autoDeleteWatched || autoDeleted) return
-            val finished = if (stream) streamFile else files.getOrNull(player.currentMediaItemIndex)
-            if (finished == null) return
+            val finished = player.currentMediaItem?.mediaId ?: return
             // completedAt keeps a later re-download from inheriting old marks.
             val key = "watched:${record.id}:${record.completedAt}"
-            val watched = resumePrefs.getStringSet(key, emptySet()).orEmpty() +
-                finished.absolutePath
+            val watched = resumePrefs.getStringSet(key, emptySet()).orEmpty() + finished
             val all = resolveMediaFiles(record)
             if (all.isNotEmpty() && all.all { it.absolutePath in watched }) {
                 autoDeleted = true
@@ -595,7 +670,9 @@ fun PlayerScreen(
 
     LaunchedEffect(mediaItems) {
         if (mediaItems.isEmpty()) return@LaunchedEffect
-        player.setMediaItems(mediaItems)
+        val start = mediaItems.indexOfFirst { it.mediaId == startPath }.coerceAtLeast(0)
+        player.setMediaItems(mediaItems, start, C.TIME_UNSET)
+        currentIndex = start
         player.prepare()
         player.playWhenReady = true
     }
@@ -608,6 +685,22 @@ fun PlayerScreen(
             delay(250)
         }
     }
+
+    // Keep the position even if the process is killed during playback.
+    LaunchedEffect(player, isPlaying) {
+        while (isPlaying) {
+            delay(5_000)
+            savePosition()
+        }
+    }
+
+    LaunchedEffect(locked, unlockVisible) {
+        if (locked && unlockVisible) {
+            delay(3_000)
+            unlockVisible = false
+        }
+    }
+    BackHandler(enabled = locked) { unlockVisible = true }
 
     val sheetOpen = showPlaylist || showTracks || showSettings
     LaunchedEffect(controlsVisible, isPlaying, sheetOpen, dragPosition) {
@@ -680,6 +773,15 @@ fun PlayerScreen(
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val toggle = { if (player.isPlaying) player.pause() else player.play() }
+                if (locked) {
+                    // The remote's centre button is the way out of the lock.
+                    if (event.key == Key.DirectionCenter || event.key == Key.Enter) {
+                        locked = false
+                        controlsVisible = true
+                        return@onKeyEvent true
+                    }
+                    return@onKeyEvent event.key != Key.Back
+                }
                 if (event.key == Key.MediaPlayPause) {
                     toggle()
                     controlsVisible = true
@@ -734,7 +836,18 @@ fun PlayerScreen(
             },
         )
 
-        if (!inPip) {
+        if (!inPip && locked) {
+            LockedOverlay(
+                unlockVisible = unlockVisible,
+                onTap = { unlockVisible = !unlockVisible },
+                onUnlock = {
+                    locked = false
+                    controlsVisible = true
+                },
+            )
+        }
+
+        if (!inPip && !locked) {
             PlayerGestureLayer(
                 player = player,
                 activity = activity,
@@ -750,11 +863,13 @@ fun PlayerScreen(
                 visible = controlsVisible && error == null,
                 title = when {
                     isDirect -> directTitle ?: "Debrid stream"
-                    stream -> recordTitle
+                    stream -> streamFile?.name ?: recordTitle
                     else -> files.getOrNull(currentIndex)?.name ?: recordTitle
                 },
                 subtitle = when {
                     isDirect -> "Debrid direct stream"
+                    streamStatus != null && streamChoices.size > 1 ->
+                        "${streamIndex() + 1} of ${streamChoices.size} · Streaming while downloading"
                     streamStatus != null -> "Streaming while downloading"
                     stream -> "Local stream"
                     else -> "${currentIndex + 1} of ${files.size} · $recordTitle"
@@ -766,9 +881,9 @@ fun PlayerScreen(
                 buffered = buffered,
                 stream = streamStatus,
                 resizeMode = resizeMode,
-                hasPrevious = currentIndex > 0,
-                hasNext = currentIndex < mediaItems.lastIndex,
-                showPlaylist = files.size > 1,
+                hasPrevious = if (stream) streamIndex() > 0 else currentIndex > 0,
+                hasNext = if (stream) hasNext() else currentIndex < mediaItems.lastIndex,
+                showPlaylist = files.size > 1 || streamChoices.size > 1 && stream,
                 showPip = activity != null,
                 onBack = onBack,
                 onPlayPause = { if (player.isPlaying) player.pause() else player.play() },
@@ -781,11 +896,7 @@ fun PlayerScreen(
                     }
                     dragPosition = null
                 },
-                onPrevious = {
-                    cancelNextCountdown()
-                    player.seekToPreviousMediaItem()
-                    player.play()
-                },
+                onPrevious = ::playPrevious,
                 onNext = ::playNextNow,
                 onPlaylist = { showPlaylist = true },
                 onTracks = { showTracks = true },
@@ -795,6 +906,10 @@ fun PlayerScreen(
                     playerPrefs.edit().putInt("resize", resizeMode).apply()
                 },
                 onPip = enterPip,
+                onLock = {
+                    locked = true
+                    unlockVisible = true
+                },
             )
 
             if (isBuffering && error == null) {
@@ -898,14 +1013,15 @@ fun PlayerScreen(
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 LazyColumn(modifier = Modifier.height(360.dp)) {
-                    itemsIndexed(files) { index, file ->
+                    val playlist = if (stream) streamChoices.map { File(it.path) } else files
+                    itemsIndexed(playlist) { index, file ->
                         ListItem(
                             headlineContent = {
                                 Text(
                                     text = file.name,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    color = if (index == currentIndex) {
+                                    color = if (index == if (stream) streamIndex() else currentIndex) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
                                         MaterialTheme.colorScheme.onSurface
@@ -914,13 +1030,22 @@ fun PlayerScreen(
                             },
                             supportingContent = {
                                 Text(
-                                    text = "${formatSize(file)} · ${index + 1}",
+                                    text = if (stream) {
+                                        formatBytes(streamChoices[index].size) + " · ${index + 1}"
+                                    } else {
+                                        "${formatSize(file)} · ${index + 1}"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                 )
                             },
                             modifier = Modifier.clickable {
-                                player.seekTo(index, 0L)
-                                player.play()
+                                if (stream) {
+                                    openStreamFile(streamChoices[index].key)
+                                } else {
+                                    savePosition()
+                                    player.seekTo(index, 0L)
+                                    player.play()
+                                }
                                 showPlaylist = false
                             },
                         )
@@ -1389,8 +1514,12 @@ private fun selectTrack(player: Player, choice: TrackChoice) {
         .build()
 }
 
+private data class StreamSource(val key: Int, val url: String, val file: File)
+
 private fun buildMediaItem(uri: Uri, localFile: File?, title: String): MediaItem {
     val builder = MediaItem.Builder()
+        // Identifies the file for resume positions and watched marks.
+        .setMediaId(localFile?.absolutePath ?: title)
         .setUri(uri)
         .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
     val subtitles = localFile?.let(::findSubtitleConfigurations).orEmpty()

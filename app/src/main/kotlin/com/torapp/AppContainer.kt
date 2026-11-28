@@ -5,6 +5,8 @@ import com.torapp.data.DebridRepository
 import com.torapp.data.DownloadRepository
 import com.torapp.data.OkHttpHttpFetcher
 import com.torapp.data.SettingsStore
+import com.torapp.data.ResumeStore
+import com.torapp.data.SearchHistory
 import com.torapp.data.SubtitleRepository
 import com.torapp.data.BackupManager
 import com.torapp.data.WatchManager
@@ -26,6 +28,8 @@ class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
     val settings = SettingsStore(appContext)
+    val resume = ResumeStore(appContext)
+    val searchHistory = SearchHistory(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val fetcher = RetryingHttpFetcher(OkHttpHttpFetcher())
     val sourceRegistry = SourceRegistry(fetcher)

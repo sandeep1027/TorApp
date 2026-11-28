@@ -94,6 +94,27 @@ internal class PieceTracker {
     }
 
     /**
+     * Fetch the start of a file, and its end where players look for the index
+     * of an MP4 or MKV, before the rest.
+     */
+    fun warmUp(id: String, fileIndex: Int, handle: () -> TorrentHandle?) {
+        val entry = entry(id, handle) ?: return
+        if (fileIndex !in entry.fileSizes.indices) return
+        val size = entry.fileSizes[fileIndex]
+        if (size <= 0) return
+        val first = entry.piece(fileIndex, 0)
+        val head = entry.piece(fileIndex, (HEAD_BYTES - 1).coerceAtMost(size - 1))
+        val tail = entry.piece(fileIndex, (size - TAIL_BYTES).coerceAtLeast(0))
+        val last = entry.piece(fileIndex, size - 1)
+        val have = entry.have
+        ((first..head) + (tail..last)).distinct().forEachIndexed { step, piece ->
+            if (!have.get(piece)) {
+                entry.handle.setPieceDeadline(piece, DEADLINE_STEP_MS * (step + 1))
+            }
+        }
+    }
+
+    /**
      * Ask for the pieces a player needs next, soonest first. Every call made
      * here is asynchronous in libtorrent, so this never blocks a request.
      */
@@ -188,5 +209,7 @@ internal class PieceTracker {
         const val MIN_WINDOW = 4
         const val MAX_WINDOW = 32
         const val DEADLINE_STEP_MS = 500
+        const val HEAD_BYTES = 3L * 1024 * 1024
+        const val TAIL_BYTES = 1L * 1024 * 1024
     }
 }

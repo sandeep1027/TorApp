@@ -4,6 +4,7 @@ import android.content.Context
 import com.torapp.core.model.SearchCategory
 import com.torapp.core.net.HttpFetcher
 import com.torapp.core.search.SearchService
+import com.torapp.core.search.matchesTitle
 import com.torapp.service.NotificationHelper
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -32,7 +33,13 @@ data class WatchRule(
     val intervalMinutes: Int = 60,
     val lastChecked: Long = 0,
     val seen: List<String> = emptyList(),
-)
+    val includeWords: String = "",
+    val excludeWords: String = "",
+    val quality: String = "",
+) {
+    fun accepts(title: String): Boolean =
+        matchesTitle(title, includeWords, excludeWords, quality)
+}
 
 data class RssItem(
     val title: String,
@@ -109,8 +116,23 @@ class WatchManager(
         }
     }
 
-    fun add(rule: WatchRule) {
-        _rules.update { list -> listOf(rule) + list.filterNot { it.id == rule.id } }
+    /** Add a rule, or replace the one with the same id where it stands. */
+    fun save(rule: WatchRule) {
+        _rules.update { list ->
+            if (list.none { it.id == rule.id }) {
+                listOf(rule) + list
+            } else {
+                list.map { existing ->
+                    if (existing.id != rule.id) return@map existing
+                    // Keep what has been downloaded; check again with the new terms.
+                    rule.copy(
+                        enabled = existing.enabled,
+                        seen = existing.seen,
+                        lastChecked = 0,
+                    )
+                }
+            }
+        }
         persist()
     }
 
@@ -151,7 +173,7 @@ class WatchManager(
             val response = runCatching { fetcher.get(rule.feedUrl) }.getOrNull()
             if (response != null && response.status in 200..299) {
                 RssParser.parse(response.body).forEach { item ->
-                    if (seen.add(item.infoHash)) {
+                    if (rule.accepts(item.title) && seen.add(item.infoHash)) {
                         repository.add(item.infoHash, item.title, item.magnet, null)
                         added++
                     }
@@ -162,7 +184,7 @@ class WatchManager(
                 .getOrDefault(SearchCategory.ALL)
             val results = runCatching { search.search(rule.query, category) }
                 .getOrNull()?.document?.results.orEmpty()
-            results.filter { it.seeders >= rule.minSeeders }
+            results.filter { it.seeders >= rule.minSeeders && rule.accepts(it.name) }
                 .take(10)
                 .forEach { result ->
                     if (seen.add(result.infoHash)) {
@@ -177,11 +199,19 @@ class WatchManager(
                 }
         }
 
-        val updated = rule.copy(
-            lastChecked = System.currentTimeMillis(),
-            seen = seen.toList().takeLast(500),
-        )
-        _rules.update { list -> list.map { if (it.id == rule.id) updated else it } }
+        // Update only the bookkeeping, so an edit made during the run survives.
+        _rules.update { list ->
+            list.map {
+                if (it.id == rule.id) {
+                    it.copy(
+                        lastChecked = System.currentTimeMillis(),
+                        seen = seen.toList().takeLast(500),
+                    )
+                } else {
+                    it
+                }
+            }
+        }
         persist()
         if (added > 0) {
             NotificationHelper.notifyWatch(context, rule.name, added)

@@ -146,7 +146,7 @@ fun TorAppRoot(
         val preferExternal = settings.playerPreference == PlayerPreference.EXTERNAL
 
         val openExternalStream: (String) -> Boolean = { id ->
-            val entry = container.repository.streamEntry(id, 0)
+            val entry = container.repository.streamEntry(id)
             when {
                 entry == null -> {
                     scope.launch { snackbarHostState.showSnackbar("No playable file yet") }
@@ -156,7 +156,7 @@ fun TorAppRoot(
                 // response reliably. In-progress torrents stay in TorApp.
                 !entry.complete -> false
                 else -> {
-                    val url = container.streamServer.urlFor(id, 0)
+                    val url = container.streamServer.urlFor(id)
                     if (url == null) {
                         scope.launch { snackbarHostState.showSnackbar("No playable file yet") }
                         false
@@ -178,6 +178,8 @@ fun TorAppRoot(
                 }
             }
         }
+        fun fileQuery(path: String?): String =
+            if (path == null) "" else "?file=${Uri.encode(path)}"
         val playItem: (String) -> Unit = { id ->
             if (preferExternal && openExternalStream(id)) {
                 Unit
@@ -329,7 +331,14 @@ fun TorAppRoot(
                 composable("downloads") {
                     DownloadsScreen(
                         viewModel = downloadsVm,
-                        onStream = streamItem,
+                        onStream = { id, path ->
+                            // A chosen file opens in the built-in player.
+                            if (path == null) {
+                                streamItem(id)
+                            } else {
+                                navController.navigate("stream/$id${fileQuery(path)}")
+                            }
+                        },
                         onDetails = { navController.navigate("torrent/$it") },
                         onSelectFiles = { navController.navigate("select/$it") },
                     )
@@ -338,6 +347,11 @@ fun TorAppRoot(
                     LibraryScreen(
                         viewModel = downloadsVm,
                         onPlay = playItem,
+                        resume = container.resume,
+                        onContinue = { id, path, streaming ->
+                            val screen = if (streaming) "stream" else "player"
+                            navController.navigate("$screen/$id${fileQuery(path)}")
+                        },
                         onStream = streamItem,
                         onDetails = { navController.navigate("torrent/$it") },
                         onNotice = { message ->
@@ -369,6 +383,11 @@ fun TorAppRoot(
                         viewModel = downloadsVm,
                         focusId = entry.arguments?.getString("id"),
                         onPlay = playItem,
+                        resume = container.resume,
+                        onContinue = { id, path, streaming ->
+                            val screen = if (streaming) "stream" else "player"
+                            navController.navigate("$screen/$id${fileQuery(path)}")
+                        },
                         onStream = streamItem,
                         onDetails = { navController.navigate("torrent/$it") },
                         onNotice = { message ->
@@ -509,22 +528,38 @@ fun TorAppRoot(
                     )
                 }
                 composable(
-                    route = "player/{id}",
-                    arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                    route = "player/{id}?file={file}",
+                    arguments = listOf(
+                        navArgument("id") { type = NavType.StringType },
+                        navArgument("file") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                    ),
                 ) { entry ->
                     PlayerScreen(
                         id = entry.arguments?.getString("id").orEmpty(),
+                        startPath = entry.arguments?.getString("file"),
                         onBack = { navController.popBackStack() },
                         onOpenSettings = { navController.navigate("settings") },
                     )
                 }
                 composable(
-                    route = "stream/{id}",
-                    arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                    route = "stream/{id}?file={file}",
+                    arguments = listOf(
+                        navArgument("id") { type = NavType.StringType },
+                        navArgument("file") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                    ),
                 ) { entry ->
                     PlayerScreen(
                         id = entry.arguments?.getString("id").orEmpty(),
                         stream = true,
+                        startPath = entry.arguments?.getString("file"),
                         onBack = { navController.popBackStack() },
                         onOpenSettings = { navController.navigate("settings") },
                     )
