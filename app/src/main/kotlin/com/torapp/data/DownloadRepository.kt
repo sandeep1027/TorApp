@@ -1,5 +1,9 @@
 package com.torapp.data
 
+import com.torapp.core.transfer.StallWatch
+import com.torapp.core.transfer.Sample
+import com.torapp.core.transfer.Health
+import android.os.SystemClock
 import com.torapp.R
 import com.torapp.i18n.str
 import android.content.ContentValues
@@ -74,6 +78,13 @@ class DownloadRepository(
 
     private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+    private val stallWatch = StallWatch()
+    private var lastSaveAt = 0L
+    private var lastStatusAt = 0L
+    private val _health = MutableStateFlow<Map<String, Health>>(emptyMap())
+    /** Why each downloading torrent is not getting anywhere, where one is not. */
+    val health: StateFlow<Map<String, Health>> = _health.asStateFlow()
 
     /** Told about every piece of a direct download, for the statistics. */
     var onDirectBytes: (Long) -> Unit = {}
@@ -191,6 +202,7 @@ class DownloadRepository(
     fun stopSeeding(id: String) {
         val record = _downloads.value.firstOrNull { it.id == id } ?: return
         seedJobs.remove(id)?.cancel()
+        engine.forget(id)
         engine.remove(id)
         _downloads.update { list -> list.filterNot { it.id == id } }
         ensureService()
@@ -673,6 +685,7 @@ class DownloadRepository(
             return
         }
         if (_downloads.value.none { it.id == id }) return
+        engine.forget(id)
         engine.remove(id)
         _downloads.update { list -> list.filterNot { it.id == id } }
         // Files shared with a finished copy in the library are left alone.
@@ -815,6 +828,7 @@ class DownloadRepository(
             return false
         }
         seedJobs.remove(id)?.cancel()
+        engine.forget(id)
         engine.remove(id)
         _downloads.update { list -> list.filterNot { it.id == id } }
         schedulePersist()
@@ -1005,6 +1019,30 @@ class DownloadRepository(
             ok
         }
 
+    /**
+     * Try a downloading torrent again from the start: take it out of the engine
+     * and put it back, which asks for peers afresh. Files stay where they are.
+     */
+    fun reconnect(id: String) {
+        val record = _downloads.value.firstOrNull { it.id == id } ?: return
+        if (record.status != DownloadStatus.DOWNLOADING || record.kind != DownloadKind.TORRENT) {
+            return
+        }
+        stallWatch.forget(id)
+        _health.update { it - id }
+        EngineLog.add("${EngineLog.tag(id)} retry by user")
+        scope.launch(Dispatchers.IO) {
+            engine.remove(id)
+            // Removal takes a moment, and adding before it ends does nothing.
+            delay(RECONNECT_PAUSE_MS)
+            val current = _downloads.value.firstOrNull { it.id == id }
+            if (current?.status == DownloadStatus.DOWNLOADING) {
+                startEngine(current)
+                ensureTicker()
+            }
+        }
+    }
+
     suspend fun reannounce(id: String) = withContext(Dispatchers.IO) {
         engine.reannounce(id)
     }
@@ -1112,6 +1150,7 @@ class DownloadRepository(
 
     /** Flush queue and history off the main thread, e.g. when the app backgrounds. */
     fun persistNow() {
+        engine.saveResumeData()
         val downloads = _downloads.value
         val history = _history.value
         scope.launch(Dispatchers.IO) {
@@ -1660,6 +1699,7 @@ class DownloadRepository(
                 } else {
                     _downloads.update { list -> list.filterNot { it.id == event.id } }
                     seedJobs.remove(event.id)?.cancel()
+                    engine.forget(event.id)
                     engine.remove(event.id)
                 }
                 scope.launch { stateStore.saveHistory(_history.value) }
@@ -1703,18 +1743,24 @@ class DownloadRepository(
             ) break
             var changed = false
             val finished = ArrayList<String>()
+            val samples = LinkedHashMap<String, Sample?>()
             // Update through the flow's atomic update: a completion can remove
             // a record between the stats read and the write, and assigning a
             // stale snapshot would resurrect it as a stuck 100% row.
             _downloads.update { current ->
                 changed = false
+                samples.clear()
                 val updated = current.map { record ->
                     if (record.status != DownloadStatus.DOWNLOADING ||
                         record.kind != DownloadKind.TORRENT
                     ) {
                         return@map record
                     }
-                    val stats = engine.stats(record.id) ?: return@map record
+                    val stats = engine.stats(record.id)
+                    if (stats == null) {
+                        samples[record.id] = null
+                        return@map record
+                    }
                     changed = true
                     val total = if (stats.total > 0) stats.total else record.totalBytes
                     val remaining = (total - stats.downloaded).coerceAtLeast(0)
@@ -1723,9 +1769,17 @@ class DownloadRepository(
                     ) {
                         finished.add(record.id)
                     }
+                    // In case the announcement of the file list was missed.
+                    val paths = record.filePaths.ifEmpty { engine.filePaths(record.id) }
+                    samples[record.id] = Sample(
+                        state = stats.state,
+                        hasFileList = paths.isNotEmpty(),
+                        downloaded = stats.downloaded,
+                        bytesPerSecond = stats.speed,
+                        peers = stats.peers,
+                    )
                     record.copy(
-                        // In case the announcement of the file list was missed.
-                        filePaths = record.filePaths.ifEmpty { engine.filePaths(record.id) },
+                        filePaths = paths,
                         progress = (stats.progress * 100f).roundToInt().coerceIn(0, 100),
                         downloadedBytes = stats.downloaded,
                         totalBytes = total,
@@ -1737,12 +1791,35 @@ class DownloadRepository(
                 if (changed) updated else current
             }
             if (changed) schedulePersist()
+            val now = SystemClock.elapsedRealtime()
+            stallWatch.retain(samples.keys)
+            val judged = LinkedHashMap<String, Health>()
+            samples.forEach { (id, sample) ->
+                stallWatch.observe(id, now, sample)?.let { judged[id] = it }
+            }
+            _health.value = judged
+            if (now - lastSaveAt >= SAVE_EVERY_MS) {
+                lastSaveAt = now
+                engine.saveResumeData()
+            }
+            if (now - lastStatusAt >= STATUS_EVERY_MS) {
+                lastStatusAt = now
+                samples.forEach { (id, sample) ->
+                    val what = sample?.let {
+                        "${it.state} done=${it.downloaded} peers=${it.peers} " +
+                            "speed=${it.bytesPerSecond} files=${it.hasFileList}"
+                    } ?: "not in the engine"
+                    EngineLog.add("${EngineLog.tag(id)} $what ${judged[id]?.stall ?: ""}")
+                }
+            }
             // The library does not always announce a finish, as when the files
             // turn out to be complete already.
             finished.distinct().forEach { id ->
                 onEngineEvent(TorrentEvent.Done(id, engine.filePaths(id)))
             }
         }
+        stallWatch.retain(emptySet())
+        _health.value = emptyMap()
         ticker = null
     }
 
@@ -1773,6 +1850,9 @@ class DownloadRepository(
         private const val POLL_MS = 500L
         private const val PERSIST_DEBOUNCE_MS = 300L
         private const val HISTORY_MAX = 500
+        private const val RECONNECT_PAUSE_MS = 1_500L
+        private const val SAVE_EVERY_MS = 30_000L
+        private const val STATUS_EVERY_MS = 60_000L
         private val FINISHED_STATES = setOf("FINISHED", "SEEDING")
     }
 }

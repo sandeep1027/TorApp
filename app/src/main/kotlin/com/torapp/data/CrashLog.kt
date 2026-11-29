@@ -29,16 +29,24 @@ object CrashLog {
 
     fun install(context: Context) {
         val app = context.applicationContext
+        EngineLog.install(app)
+        // What the engine did before this start, read before anything is added.
+        val before = EngineLog.tail()
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching {
-                write(app, "Crash on thread ${thread.name}", error.stackTraceToString())
+                write(
+                    app,
+                    "Crash on thread ${thread.name}",
+                    error.stackTraceToString(),
+                    engineLog = EngineLog.tail(),
+                )
                 // This exit is now reported; do not report it a second time.
                 exitMarker(app).writeText(System.currentTimeMillis().toString())
             }
             previous?.uncaughtException(thread, error)
         }
-        Thread { runCatching { recordSystemExit(app) } }.start()
+        Thread { runCatching { recordSystemExit(app, before) } }.start()
     }
 
     fun read(context: Context): String? =
@@ -55,7 +63,13 @@ object CrashLog {
         newMarker(context).delete()
     }
 
-    private fun write(context: Context, what: String, trace: String, atMillis: Long = System.currentTimeMillis()) {
+    private fun write(
+        context: Context,
+        what: String,
+        trace: String,
+        atMillis: Long = System.currentTimeMillis(),
+        engineLog: String? = null,
+    ) {
         directory(context).mkdirs()
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date(atMillis))
         val header = listOf(
@@ -65,7 +79,9 @@ object CrashLog {
             "Time $time",
             what,
         ).joinToString("\n")
-        reportFile(context).writeText("$header\n\n${redactReport(trace.take(MAX_TRACE))}\n")
+        // The engine log was cleaned as it was written.
+        val engine = engineLog?.let { "\n--- engine log ---\n$it" }.orEmpty()
+        reportFile(context).writeText("$header\n\n${redactReport(trace.take(MAX_TRACE))}\n$engine")
         newMarker(context).writeText("")
     }
 
@@ -73,7 +89,7 @@ object CrashLog {
      * A fault in native code, or a freeze, ends the app without reaching the
      * handler above. Android 11 and later remember why the app last ended.
      */
-    private fun recordSystemExit(context: Context) {
+    private fun recordSystemExit(context: Context, engineLog: String?) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val manager = context.getSystemService(ActivityManager::class.java) ?: return
         val marker = exitMarker(context)
@@ -106,7 +122,13 @@ object CrashLog {
             } else {
                 null
             }
-            write(context, what, listOfNotNull(exit.description, trace).joinToString("\n"), exit.timestamp)
+            write(
+                context,
+                what,
+                listOfNotNull(exit.description, trace).joinToString("\n"),
+                exit.timestamp,
+                engineLog,
+            )
         }
         val latest = maxOf(seen ?: 0L, exit?.timestamp ?: 0L)
         marker.writeText((if (seen == null) System.currentTimeMillis() else latest).toString())

@@ -1,5 +1,6 @@
 package com.torapp.ui.screens
 
+import com.torapp.data.EngineLog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -42,11 +43,16 @@ private fun share(context: Context, report: String) {
 
 /** The whole report, so the user sees what they would be sharing. */
 @Composable
-private fun CrashDialog(report: String, onDismiss: () -> Unit) {
+private fun CrashDialog(
+    report: String,
+    onDismiss: () -> Unit,
+    title: String = str(R.string.crash_report),
+    note: String = str(R.string.crash_report_privacy),
+) {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(str(R.string.crash_report)) },
+        title = { Text(title) },
         text = {
             Column(
                 modifier = Modifier
@@ -54,7 +60,7 @@ private fun CrashDialog(report: String, onDismiss: () -> Unit) {
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(str(R.string.crash_report_privacy), style = MaterialTheme.typography.bodySmall)
+                Text(note, style = MaterialTheme.typography.bodySmall)
                 SelectionContainer {
                     Text(
                         report,
@@ -81,10 +87,10 @@ fun CrashPrompt() {
         mutableStateOf(if (CrashLog.hasNew(context)) CrashLog.read(context) else null)
     }
     report?.let {
-        CrashDialog(it) {
+        CrashDialog(it, onDismiss = {
             CrashLog.markSeen(context)
             report = null
-        }
+        })
     }
 }
 
@@ -94,6 +100,18 @@ fun CrashReportRow() {
     val context = LocalContext.current
     var report by remember { mutableStateOf(CrashLog.read(context)) }
     var open by remember { mutableStateOf(false) }
+    var log by remember { mutableStateOf<String?>(null) }
+    OutlinedButton(onClick = { log = EngineLog.tail() ?: str(R.string.engine_log_empty) }) {
+        Text(str(R.string.view_engine_log))
+    }
+    log?.let {
+        CrashDialog(
+            report = it,
+            onDismiss = { log = null },
+            title = str(R.string.engine_log),
+            note = str(R.string.engine_log_privacy),
+        )
+    }
     val current = report
     if (current == null) {
         Text(
@@ -111,9 +129,9 @@ fun CrashReportRow() {
         }) { Text(str(R.string.delete_report)) }
     }
     if (open) {
-        CrashDialog(current) {
+        CrashDialog(current, onDismiss = {
             CrashLog.markSeen(context)
             open = false
-        }
+        })
     }
 }

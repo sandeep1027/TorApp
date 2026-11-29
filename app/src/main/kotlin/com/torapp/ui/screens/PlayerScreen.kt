@@ -339,7 +339,13 @@ fun PlayerScreen(
     }
 
     if (stream && streamUrl == null) {
-        PreparingStream(downloadRecord, onBack)
+        val health by container.repository.health.collectAsStateWithLifecycle()
+        PreparingStream(
+            record = downloadRecord,
+            health = health[id],
+            onReconnect = { container.repository.reconnect(id) },
+            onBack = onBack,
+        )
         return
     }
 

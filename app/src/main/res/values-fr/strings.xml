@@ -617,4 +617,14 @@
     <string name="open_anyway">Ouvrir quand même</string>
     <string name="only_torrent_files">Seuls les fichiers torrent peuvent être ajoutés.</string>
     <string name="add_to_torapp">Ajouter ceci à TorApp ?</string>
+    <string name="checking_files">Vérification des fichiers · %1$s%%</string>
+    <string name="looking_for_peers_for_list">Recherche d’un pair pour la liste des fichiers</string>
+    <string name="getting_file_list">Réception de la liste des fichiers</string>
+    <string name="peers_sending_nothing">Connecté, mais rien n’arrive</string>
+    <string name="transfer_not_running">Ce téléchargement n’est pas en cours</string>
+    <string name="recheck_files">Revérifier les fichiers</string>
+    <string name="engine_log">Journal du moteur</string>
+    <string name="view_engine_log">Voir le journal du moteur</string>
+    <string name="engine_log_empty">Rien n’a encore été enregistré.</string>
+    <string name="engine_log_privacy">L’activité du moteur torrent, sans les noms des téléchargements. Elle reste sur votre appareil sauf si vous la partagez.</string>
 </resources>

@@ -309,7 +309,12 @@ class SearchViewModel(
 class DownloadsViewModel(private val repository: DownloadRepository) : ViewModel() {
     val downloads = repository.downloads
     val history = repository.history
+    val health = repository.health
 
+    fun reconnect(id: String) = repository.reconnect(id)
+    fun recheck(id: String) {
+        viewModelScope.launch { repository.recheck(id) }
+    }
     fun pause(id: String) = repository.pause(id)
     fun resume(id: String) = repository.resume(id)
     fun cancel(id: String, deleteFiles: Boolean) = repository.cancel(id, deleteFiles)

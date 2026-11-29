@@ -32,6 +32,9 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - **Per-file selection before download**: queue a magnet, wait for metadata, choose exactly which files to fetch, then start
 - Native downloads through libtorrent4j: DHT, trackers, magnets, sequential mode
 - Disk writes and piece hashing run on libtorrent's network thread: its encryption code is not thread safe and crashed the app otherwise (libtorrent4j issues 286 and 316)
+- Each torrent's state and file list are saved as it downloads, so a restart resumes without checking everything again or waiting for a peer to resend the list
+- A download that is not progressing says why (no peers, no file list, checking files) and offers Retry and Recheck
+- An engine log without download names is kept on the device, added to crash reports and viewable in Settings
 - Concurrent-download cap with queued promotion
 - Pause, resume, retry, cancel; progress, speed, peers, ETA
 - Foreground service with a live progress notification

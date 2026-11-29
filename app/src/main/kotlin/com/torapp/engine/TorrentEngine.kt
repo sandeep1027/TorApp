@@ -126,6 +126,12 @@ interface TorrentEngine {
 
     fun remove(id: String)
 
+    /** Delete the saved state of a torrent that is gone for good. */
+    fun forget(id: String)
+
+    /** Ask for the state of every torrent that has changed to be saved. */
+    fun saveResumeData()
+
     fun stats(id: String): TorrentStats?
 
     fun filePaths(id: String): List<String>

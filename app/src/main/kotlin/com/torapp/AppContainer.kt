@@ -1,5 +1,8 @@
 package com.torapp
 
+import java.io.File
+import com.torapp.engine.ResumeFiles
+import com.torapp.data.EngineLog
 import android.content.Context
 import com.torapp.data.DebridRepository
 import com.torapp.data.DownloadRepository
@@ -44,7 +47,10 @@ class AppContainer(context: Context) {
     private val fetcher = RetryingHttpFetcher(OkHttpHttpFetcher())
     val sourceRegistry = SourceRegistry(fetcher)
     val searchService = SearchService(sourceRegistry.sources)
-    val engine: TorrentEngine = LibtorrentEngine()
+    val engine: TorrentEngine = LibtorrentEngine(
+        ResumeFiles(File(appContext.filesDir, "state/resume")),
+        EngineLog::add,
+    )
     val debrid = DebridRepository(fetcher, settings)
     val repository = DownloadRepository(appContext, settings, engine, debrid)
     val watchManager = WatchManager(

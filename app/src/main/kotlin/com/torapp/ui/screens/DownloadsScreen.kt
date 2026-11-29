@@ -1,5 +1,7 @@
 package com.torapp.ui.screens
 
+import com.torapp.core.transfer.Stall
+import com.torapp.core.transfer.Health
 import com.torapp.R
 import com.torapp.i18n.str
 import androidx.compose.foundation.background
@@ -100,6 +102,7 @@ fun DownloadsScreen(
     onShare: (String) -> Unit,
 ) {
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val health by viewModel.health.collectAsStateWithLifecycle()
     var scheduleFor by remember { mutableStateOf<DownloadRecord?>(null) }
     var removing by remember { mutableStateOf<DownloadRecord?>(null) }
     var picking by remember { mutableStateOf<DownloadRecord?>(null) }
@@ -175,6 +178,9 @@ fun DownloadsScreen(
                         onStopSeeding = { viewModel.stopSeeding(record.id) },
                         onShare = { onShare(record.id) },
                         onKeep = { viewModel.keep(record.id) },
+                        health = health[record.id],
+                        onReconnect = { viewModel.reconnect(record.id) },
+                        onRecheck = { viewModel.recheck(record.id) },
                     )
                 }
             }
@@ -364,6 +370,9 @@ private fun DownloadCard(
     onStopSeeding: () -> Unit,
     onShare: () -> Unit,
     onKeep: () -> Unit,
+    health: Health?,
+    onReconnect: () -> Unit,
+    onRecheck: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val statusColor = when (record.status) {
@@ -590,6 +599,25 @@ private fun DownloadCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (record.status == DownloadStatus.DOWNLOADING && health != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stallText(health, record.progress),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                    if (health.stuck) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = onReconnect) { Text(str(R.string.retry)) }
+                            // Without a file list there is nothing to compare.
+                            if (record.filePaths.isNotEmpty() && health.stall != Stall.NOT_RUNNING) {
+                                TextButton(onClick = onRecheck) {
+                                    Text(str(R.string.recheck_files))
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

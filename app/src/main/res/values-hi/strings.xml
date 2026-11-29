@@ -617,4 +617,14 @@
     <string name="open_anyway">फिर भी खोलें</string>
     <string name="only_torrent_files">सिर्फ़ टोरेंट फ़ाइलें जोड़ी जा सकती हैं।</string>
     <string name="add_to_torapp">इसे TorApp में जोड़ें?</string>
+    <string name="checking_files">फ़ाइलें जाँची जा रही हैं · %1$s%%</string>
+    <string name="looking_for_peers_for_list">फ़ाइल सूची भेजने वाला पीयर खोजा जा रहा है</string>
+    <string name="getting_file_list">फ़ाइल सूची मिल रही है</string>
+    <string name="peers_sending_nothing">जुड़ा है, पर कुछ आ नहीं रहा</string>
+    <string name="transfer_not_running">यह डाउनलोड चल नहीं रहा</string>
+    <string name="recheck_files">फ़ाइलें फिर जाँचें</string>
+    <string name="engine_log">इंजन लॉग</string>
+    <string name="view_engine_log">इंजन लॉग देखें</string>
+    <string name="engine_log_empty">अभी कुछ दर्ज नहीं हुआ है।</string>
+    <string name="engine_log_privacy">टोरेंट इंजन ने क्या किया, डाउनलोड के नाम के बिना। जब तक आप साझा न करें, यह आपके डिवाइस पर रहता है।</string>
 </resources>

@@ -1,5 +1,13 @@
 package com.torapp.engine
 
+import org.libtorrent4j.swig.libtorrent
+import org.libtorrent4j.swig.error_code
+import org.libtorrent4j.alerts.SaveResumeDataFailedAlert
+import org.libtorrent4j.alerts.SaveResumeDataAlert
+import org.libtorrent4j.Vectors
+import org.libtorrent4j.AddTorrentParams
+import java.util.concurrent.ConcurrentHashMap
+import com.torapp.core.magnet.trackersOf
 import android.util.Log
 import com.torapp.core.net.ANY_INTERFACE
 import com.torapp.core.net.InterfaceSettings
@@ -32,7 +40,12 @@ import org.libtorrent4j.swig.torrent_flags_t
  * libtorrent4j-backed engine. The session lives for the app process; the
  * repository owns the per-torrent records and decides when to remove a handle.
  */
-class LibtorrentEngine : TorrentEngine {
+class LibtorrentEngine(
+    private val resume: ResumeFiles,
+    private val log: (String) -> Unit,
+) : TorrentEngine {
+    // Torrents currently in the session, for saving their state.
+    private val attached = ConcurrentHashMap.newKeySet<String>()
     private val _events = MutableSharedFlow<TorrentEvent>(
         replay = 0,
         extraBufferCapacity = 128,
@@ -87,8 +100,10 @@ class LibtorrentEngine : TorrentEngine {
                 if (allowed != null && allowed.isEmpty()) created.pause()
                 session = created
                 failed = null
+                log("session started" + if (allowed != null) " (restricted)" else "")
             } catch (t: Throwable) {
                 failed = t.message ?: t.javaClass.simpleName
+                log("session failed: $failed")
                 runCatching { created.stop() }
                 throw t
             }
@@ -104,19 +119,76 @@ class LibtorrentEngine : TorrentEngine {
     override fun add(id: String, magnet: String, saveDir: String, sequential: Boolean) {
         val manager = requireSession()
         val dir = File(saveDir).apply { mkdirs() }
+        resume.wanted(id)
+        attached.add(id)
         if (find(manager, id) != null) return
+        val restored = restore(manager, id, dir, sequential)
+        if (restored != null) {
+            // Trackers added since the state was saved.
+            trackersOf(magnet).forEach { url ->
+                runCatching { restored.addTracker(AnnounceEntry(url)) }
+            }
+            return
+        }
         val flags: torrent_flags_t = if (sequential) {
             TorrentFlags.SEQUENTIAL_DOWNLOAD
         } else {
             torrent_flags_t()
         }
+        log("${tag(id)} add magnet")
         manager.download(magnet, dir, flags)
+    }
+
+    /** Add a torrent from its saved state; null when there is none to use. */
+    private fun restore(
+        manager: SessionManager,
+        id: String,
+        dir: File,
+        sequential: Boolean,
+    ): TorrentHandle? {
+        val saved = resume.read(id) ?: return null
+        val handle = runCatching {
+            val error = error_code()
+            val params = libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(saved), error)
+            check(error.value() == 0) { error.message() }
+            // The folder may have moved, as when an SD card is chosen.
+            params.setSave_path(dir.absolutePath)
+            val added = manager.swig().add_torrent(params, error)
+            check(error.value() == 0 && added.is_valid) { error.message() }
+            TorrentHandle(added)
+        }.onFailure {
+            log("${tag(id)} saved state unusable: ${it.message}")
+            resume.discard(id)
+        }.getOrNull() ?: return null
+        // Never trust a state that turns out to be another torrent's.
+        if (!hashOf(handle).equals(id, ignoreCase = true)) {
+            log("${tag(id)} saved state belongs to another torrent")
+            runCatching { manager.remove(handle) }
+            resume.discard(id)
+            return null
+        }
+        runCatching {
+            if (sequential) {
+                handle.setFlags(
+                    TorrentFlags.SEQUENTIAL_DOWNLOAD,
+                    TorrentFlags.SEQUENTIAL_DOWNLOAD,
+                )
+            }
+        }
+        log("${tag(id)} add from saved state")
+        // No metadata alert follows, so report the file list from here.
+        emitMetadata(handle)
+        return handle
     }
 
     override fun addTorrent(id: String, torrentFile: File, saveDir: String, sequential: Boolean) {
         val manager = requireSession()
         val dir = File(saveDir).apply { mkdirs() }
+        resume.wanted(id)
+        attached.add(id)
         if (find(manager, id) != null) return
+        if (restore(manager, id, dir, sequential) != null) return
+        log("${tag(id)} add torrent file")
         val info = TorrentInfo(torrentFile)
         manager.download(info, dir)
         val handle = find(manager, id) ?: return
@@ -190,14 +262,38 @@ class LibtorrentEngine : TorrentEngine {
     }
 
     override fun pause(id: String) {
-        runCatching { handle(id)?.pause() }
+        runCatching {
+            handle(id)?.let {
+                it.pause()
+                save(it)
+            }
+        }
     }
 
     override fun resume(id: String) {
         runCatching { handle(id)?.resume() }
     }
 
+    override fun forget(id: String) {
+        resume.drop(id)
+    }
+
+    override fun saveResumeData() {
+        attached.forEach { id ->
+            runCatching {
+                handle(id)?.takeIf { it.isValid && it.needSaveResumeData() }?.let(::save)
+            }
+        }
+    }
+
+    // The answer arrives as an alert. The file list is saved with it.
+    private fun save(handle: TorrentHandle) {
+        runCatching { handle.saveResumeData(TorrentHandle.SAVE_INFO_DICT) }
+    }
+
     override fun remove(id: String) {
+        attached.remove(id)
+        log("${tag(id)} remove")
         pieces.remove(id)
         val manager = session ?: return
         val handle = find(manager, id) ?: return
@@ -437,6 +533,7 @@ class LibtorrentEngine : TorrentEngine {
             val manager = session
             session = null
             pieces.clear()
+            attached.clear()
             if (manager != null) {
                 runCatching { manager.removeListener(listener) }
                 runCatching { manager.stop() }
@@ -456,26 +553,43 @@ class LibtorrentEngine : TorrentEngine {
         when (alert) {
             is MetadataReceivedAlert -> {
                 val handle = alert.handle()
+                hashOf(handle)?.let { log("${tag(it)} file list received") }
                 emitMetadata(handle)
+                save(handle)
+            }
+            is SaveResumeDataAlert -> {
+                val id = hashOf(alert.handle()) ?: return
+                if (!resume.write(id, AddTorrentParams.writeResumeDataBuf(alert.params()))) {
+                    log("${tag(id)} state not saved")
+                }
+            }
+            is SaveResumeDataFailedAlert -> {
+                val id = hashOf(alert.handle()) ?: return
+                log("${tag(id)} state save failed: ${alert.error().message}")
             }
             is TorrentFinishedAlert -> {
                 val handle = alert.handle()
                 val id = hashOf(handle) ?: return
+                log("${tag(id)} finished")
+                save(handle)
                 _events.tryEmit(TorrentEvent.Done(id, filePaths(handle)))
             }
             is TorrentErrorAlert -> {
                 val handle = alert.handle()
                 val id = hashOf(handle) ?: return
+                log("${tag(id)} error: ${alert.message()}")
                 _events.tryEmit(TorrentEvent.Error(id, alert.message()))
             }
             is FileErrorAlert -> {
                 val handle = alert.handle()
                 val id = hashOf(handle) ?: return
+                log("${tag(id)} file error: ${alert.message()}")
                 _events.tryEmit(TorrentEvent.Error(id, "file error: ${alert.message()}"))
             }
             is StateChangedAlert -> {
                 val handle = alert.handle()
                 val id = hashOf(handle) ?: return
+                log("${tag(id)} state ${alert.state.name}")
                 _events.tryEmit(TorrentEvent.State(id, alert.state.name))
             }
         }
@@ -507,6 +621,9 @@ class LibtorrentEngine : TorrentEngine {
             runCatching { files.filePath(index) }.getOrNull()
         }
     }
+
+    // The short name used in the engine log.
+    private fun tag(id: String) = id.take(6)
 
     private fun hashOf(handle: TorrentHandle): String? =
         runCatching { handle.infoHash().toHex() }.getOrNull()

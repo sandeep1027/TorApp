@@ -618,4 +618,14 @@
     <string name="open_anyway">Open anyway</string>
     <string name="only_torrent_files">Only torrent files can be added.</string>
     <string name="add_to_torapp">Add this to TorApp?</string>
+    <string name="checking_files">Checking files · %1$s%%</string>
+    <string name="looking_for_peers_for_list">Looking for a peer to send the file list</string>
+    <string name="getting_file_list">Getting the file list</string>
+    <string name="peers_sending_nothing">Connected, but nothing is arriving</string>
+    <string name="transfer_not_running">This download is not running</string>
+    <string name="recheck_files">Recheck files</string>
+    <string name="engine_log">Engine log</string>
+    <string name="view_engine_log">View engine log</string>
+    <string name="engine_log_empty">Nothing has been recorded yet.</string>
+    <string name="engine_log_privacy">What the torrent engine has been doing, without download names. It stays on your device unless you share it.</string>
 </resources>

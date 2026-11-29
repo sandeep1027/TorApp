@@ -1,5 +1,7 @@
 package com.torapp.ui.screens
 
+import com.torapp.core.transfer.Stall
+import com.torapp.core.transfer.Health
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,11 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -51,23 +49,27 @@ import com.torapp.data.TransferPolicy
 import com.torapp.i18n.str
 import com.torapp.ui.components.focusOutline
 import java.io.File
-import kotlinx.coroutines.delay
 
 private val Faded = Color.White.copy(alpha = 0.7f)
 
-/** After this long without a peer, say that another result may do better. */
-private const val NO_PEERS_HINT_SECONDS = 30
+/** The reason a download is not getting anywhere, in words. */
+internal fun stallText(health: Health, progress: Int): String = when (health.stall) {
+    Stall.CHECKING -> str(R.string.checking_files, progress)
+    Stall.FINDING_FILE_LIST -> str(R.string.looking_for_peers_for_list)
+    Stall.GETTING_FILE_LIST -> str(R.string.getting_file_list)
+    Stall.NO_PEERS -> str(R.string.no_peers_connected)
+    Stall.NO_DATA -> str(R.string.peers_sending_nothing)
+    Stall.NOT_RUNNING -> str(R.string.transfer_not_running)
+}
 
 /** Shown until there is something to play: what is happening, and how fast. */
 @Composable
-internal fun PreparingStream(record: DownloadRecord?, onBack: () -> Unit) {
-    var waited by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1_000)
-            waited++
-        }
-    }
+internal fun PreparingStream(
+    record: DownloadRecord?,
+    health: Health?,
+    onReconnect: () -> Unit,
+    onBack: () -> Unit,
+) {
     val downloading = record?.status == DownloadStatus.DOWNLOADING
     Column(
         modifier = Modifier
@@ -91,11 +93,12 @@ internal fun PreparingStream(record: DownloadRecord?, onBack: () -> Unit) {
                     ?: str(R.string.waiting_for_a_download_slot)
                 DownloadStatus.PAUSED -> str(R.string.download_paused)
                 DownloadStatus.FAILED -> record.error ?: str(R.string.the_download_stopped)
-                else -> if (record?.filePaths.isNullOrEmpty()) {
-                    str(R.string.waiting_for_the_torrent_s_file)
-                } else {
-                    str(R.string.waiting_for_first_data)
-                }
+                else -> health?.takeIf { downloading }?.let { stallText(it, record?.progress ?: 0) }
+                    ?: if (record?.filePaths.isNullOrEmpty()) {
+                        str(R.string.waiting_for_the_torrent_s_file)
+                    } else {
+                        str(R.string.waiting_for_first_data)
+                    }
             },
         )
         if (record != null && downloading) {
@@ -113,8 +116,9 @@ internal fun PreparingStream(record: DownloadRecord?, onBack: () -> Unit) {
                     ),
                 )
             }
-            if (record.peers == 0 && waited >= NO_PEERS_HINT_SECONDS) {
-                Line(str(R.string.no_peers_yet))
+            if (health?.stuck == true) {
+                if (record.peers == 0) Line(str(R.string.no_peers_yet))
+                TextButton(onClick = onReconnect) { Text(str(R.string.retry)) }
             }
         }
         TextButton(onClick = onBack) { Text(str(R.string.back)) }
