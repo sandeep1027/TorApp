@@ -1,7 +1,5 @@
 package com.torapp.engine
 
-import com.torapp.core.magnet.withoutTlsAddresses
-import com.torapp.core.magnet.needsTls
 import android.util.Log
 import com.torapp.core.net.ANY_INTERFACE
 import com.torapp.core.net.InterfaceSettings
@@ -74,15 +72,19 @@ class LibtorrentEngine : TorrentEngine {
                 created.downloadRateLimit(downloadLimit)
                 created.uploadRateLimit(uploadLimit)
                 val allowed = restriction
-                if (allowed == null) {
-                    created.start()
+                val params = if (allowed == null) {
+                    SessionParams()
                 } else {
                     // Restricted from the first packet, not just after starting.
-                    created.start(
-                        SessionParams(networkSettings(interfaceSettings(allowed), restricted = true)),
-                    )
-                    if (allowed.isEmpty()) created.pause()
+                    SessionParams(networkSettings(interfaceSettings(allowed), restricted = true))
                 }
+                // The library's encryption code is built without thread safety,
+                // and hashing pieces on disk threads while the network thread
+                // does handshakes ends the app (libtorrent4j issues 286, 316).
+                // This disk back-end has no threads: all of it runs on one.
+                params.setPosixDiskIO()
+                created.start(params)
+                if (allowed != null && allowed.isEmpty()) created.pause()
                 session = created
                 failed = null
             } catch (t: Throwable) {
@@ -108,7 +110,7 @@ class LibtorrentEngine : TorrentEngine {
         } else {
             torrent_flags_t()
         }
-        manager.download(withoutTlsAddresses(magnet), dir, flags)
+        manager.download(magnet, dir, flags)
     }
 
     override fun addTorrent(id: String, torrentFile: File, saveDir: String, sequential: Boolean) {
@@ -118,7 +120,6 @@ class LibtorrentEngine : TorrentEngine {
         val info = TorrentInfo(torrentFile)
         manager.download(info, dir)
         val handle = find(manager, id) ?: return
-        dropTlsAddresses(handle)
         if (sequential) {
             handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD, TorrentFlags.SEQUENTIAL_DOWNLOAD)
         }
@@ -391,12 +392,10 @@ class LibtorrentEngine : TorrentEngine {
             runCatching {
                 val entries = urls.asSequence()
                     .map { it.trim() }
-                    .filter { isTrackerUrl(it) && !needsTls(it) }
+                    .filter { isTrackerUrl(it) }
                     .distinct()
                     .map { AnnounceEntry(it) }
                     .toList()
-                // A list with nothing usable must not remove the working ones.
-                if (entries.isEmpty() && urls.isNotEmpty()) return@runCatching false
                 handle.replaceTrackers(entries)
                 handle.forceReannounce()
                 true
@@ -421,19 +420,6 @@ class LibtorrentEngine : TorrentEngine {
         priority == null || priority == Priority.DEFAULT -> FilePriority.NORMAL
         priority == Priority.IGNORE -> FilePriority.IGNORE
         else -> FilePriority.HIGH
-    }
-
-    /** A .torrent file brings its own addresses; remove those that need TLS. */
-    private fun dropTlsAddresses(handle: TorrentHandle) {
-        runCatching {
-            val trackers = handle.trackers()
-            if (trackers.any { needsTls(it.url()) }) {
-                handle.replaceTrackers(trackers.filterNot { needsTls(it.url()) })
-            }
-        }
-        runCatching {
-            handle.urlSeeds().filter(::needsTls).forEach(handle::removeUrlSeed)
-        }
     }
 
     private fun isTrackerUrl(url: String): Boolean =

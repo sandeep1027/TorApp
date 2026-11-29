@@ -31,7 +31,7 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - **Local `.torrent` import** from a content URI (share/VIEW or the in-app file picker); imported torrent files are persisted and resume after restart
 - **Per-file selection before download**: queue a magnet, wait for metadata, choose exactly which files to fetch, then start
 - Native downloads through libtorrent4j: DHT, trackers, magnets, sequential mode
-- HTTPS and secure WebSocket trackers and web seeds are not used: the library's TLS code can crash the app (libtorrent4j issues 286 and 316)
+- Disk writes and piece hashing run on libtorrent's network thread: its encryption code is not thread safe and crashed the app otherwise (libtorrent4j issues 286 and 316)
 - Concurrent-download cap with queued promotion
 - Pause, resume, retry, cancel; progress, speed, peers, ETA
 - Foreground service with a live progress notification
