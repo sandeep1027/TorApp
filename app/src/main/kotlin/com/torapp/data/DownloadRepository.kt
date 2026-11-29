@@ -1592,6 +1592,8 @@ class DownloadRepository(
         return result
     }
 
+    // A finish can come from the library and from the ticker at the same time.
+    @Synchronized
     private fun onEngineEvent(event: TorrentEvent) {
         when (event) {
             is TorrentEvent.Metadata -> {
@@ -1624,6 +1626,8 @@ class DownloadRepository(
             }
             is TorrentEvent.Done -> {
                 val record = _downloads.value.firstOrNull { it.id == event.id } ?: return
+                // Already dealt with.
+                if (record.status == DownloadStatus.SEEDING) return
                 val paths = event.filePaths.ifEmpty { engine.filePaths(event.id) }
                 val history = HistoryRecord(
                     id = record.id,
@@ -1698,6 +1702,7 @@ class DownloadRepository(
                 }
             ) break
             var changed = false
+            val finished = ArrayList<String>()
             // Update through the flow's atomic update: a completion can remove
             // a record between the stats read and the write, and assigning a
             // stale snapshot would resurrect it as a stuck 100% row.
@@ -1713,7 +1718,14 @@ class DownloadRepository(
                     changed = true
                     val total = if (stats.total > 0) stats.total else record.totalBytes
                     val remaining = (total - stats.downloaded).coerceAtLeast(0)
+                    if (stats.total > 0 && stats.downloaded >= stats.total &&
+                        stats.state in FINISHED_STATES
+                    ) {
+                        finished.add(record.id)
+                    }
                     record.copy(
+                        // In case the announcement of the file list was missed.
+                        filePaths = record.filePaths.ifEmpty { engine.filePaths(record.id) },
                         progress = (stats.progress * 100f).roundToInt().coerceIn(0, 100),
                         downloadedBytes = stats.downloaded,
                         totalBytes = total,
@@ -1725,6 +1737,11 @@ class DownloadRepository(
                 if (changed) updated else current
             }
             if (changed) schedulePersist()
+            // The library does not always announce a finish, as when the files
+            // turn out to be complete already.
+            finished.distinct().forEach { id ->
+                onEngineEvent(TorrentEvent.Done(id, engine.filePaths(id)))
+            }
         }
         ticker = null
     }
@@ -1756,5 +1773,6 @@ class DownloadRepository(
         private const val POLL_MS = 500L
         private const val PERSIST_DEBOUNCE_MS = 300L
         private const val HISTORY_MAX = 500
+        private val FINISHED_STATES = setOf("FINISHED", "SEEDING")
     }
 }

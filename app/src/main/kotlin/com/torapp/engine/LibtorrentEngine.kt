@@ -123,6 +123,9 @@ class LibtorrentEngine : TorrentEngine {
         if (sequential) {
             handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD, TorrentFlags.SEQUENTIAL_DOWNLOAD)
         }
+        // The library announces metadata only when it fetches it for a magnet;
+        // a .torrent file brings its own, so report the file list from here.
+        emitMetadata(handle)
     }
 
     override fun restrictTo(addresses: List<String>?) {
