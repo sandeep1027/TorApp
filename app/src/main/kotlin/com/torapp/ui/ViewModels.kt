@@ -25,7 +25,6 @@ import com.torapp.core.search.SearchCache
 import com.torapp.core.search.SortState
 import com.torapp.core.search.defaultOrder
 import com.torapp.core.search.dedupeResults
-import com.torapp.core.search.nextSort
 import com.torapp.core.source.SourceRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -228,8 +227,8 @@ class SearchViewModel(
         _state.value = _state.value.copy(category = category)
     }
 
-    fun cycleSort() {
-        _state.value = _state.value.copy(sort = nextSort(_state.value.sort))
+    fun setSort(sort: SortState?) {
+        _state.value = _state.value.copy(sort = sort)
     }
 
     fun toggleHideDead() {
@@ -335,6 +334,8 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
     val settings: StateFlow<AppSettings> = store.settings
 
     fun setTheme(mode: ThemeMode) = store.update { it.copy(theme = mode) }
+    fun setPureBlack(value: Boolean) = store.update { it.copy(pureBlack = value) }
+    fun setDynamicColor(value: Boolean) = store.update { it.copy(dynamicColor = value) }
     fun setMaxDownloads(value: Int) = store.update { it.copy(maxDownloads = value.coerceIn(0, 20)) }
     fun setKeepSeeding(value: Boolean) = store.update { it.copy(keepSeeding = value) }
     fun setSequential(value: Boolean) = store.update { it.copy(sequentialDownload = value) }

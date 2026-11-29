@@ -1,5 +1,11 @@
 package com.torapp.ui.theme
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.ColorScheme
+import android.os.Build
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -68,16 +74,46 @@ private val LightColors = lightColorScheme(
     onErrorContainer = Color(0xFF410002),
 )
 
+/**
+ * Cards and bars here are drawn in the surface colour, which in the wallpaper
+ * schemes matches the background; lift it so that they still show.
+ */
+private fun ColorScheme.lifted(): ColorScheme = copy(surface = surfaceContainer)
+
+/** The same colours on black, with panels only just lifted off it. */
+private fun ColorScheme.onBlack(): ColorScheme = copy(
+    background = Color.Black,
+    surface = Color(0xFF0B0B0D),
+    surfaceVariant = Color(0xFF19171E),
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF0B0B0D),
+    surfaceContainer = Color(0xFF111014),
+    surfaceContainerHigh = Color(0xFF17151B),
+    surfaceContainerHighest = Color(0xFF1E1B23),
+)
+
 @Composable
 fun TorAppTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    pureBlack: Boolean = false,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val colors = if (darkTheme) DarkColors else LightColors
+    val context = LocalContext.current
+    val base = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            (if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context))
+                .lifted()
+        darkTheme -> DarkColors
+        else -> LightColors
+    }
+    val colors = if (darkTheme && pureBlack) base.onBlack() else base
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
+            // Shows during transitions, so it follows the theme too.
+            window.decorView.setBackgroundColor(colors.background.toArgb())
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = !darkTheme
                 isAppearanceLightNavigationBars = !darkTheme

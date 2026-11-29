@@ -1,5 +1,6 @@
 package com.torapp.ui.screens
 
+import android.os.Build
 import com.torapp.R
 import com.torapp.i18n.str
 import android.content.ClipData
@@ -265,6 +266,20 @@ fun SettingsScreen(
                             ),
                         )
                     }
+                }
+                SettingSwitch(
+                    title = str(R.string.pure_black),
+                    subtitle = str(R.string.pure_black_note),
+                    checked = settings.pureBlack,
+                    onChange = viewModel::setPureBlack,
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    SettingSwitch(
+                        title = str(R.string.wallpaper_colours),
+                        subtitle = str(R.string.wallpaper_colours_note),
+                        checked = settings.dynamicColor,
+                        onChange = viewModel::setDynamicColor,
+                    )
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(

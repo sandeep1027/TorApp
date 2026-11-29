@@ -29,13 +29,13 @@ import com.torapp.R
 import com.torapp.data.CrashLog
 import com.torapp.i18n.str
 
-private fun share(context: Context, report: String) {
+private fun share(context: Context, report: String, subject: String) {
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
-        .putExtra(Intent.EXTRA_SUBJECT, str(R.string.crash_report_subject))
+        .putExtra(Intent.EXTRA_SUBJECT, subject)
         .putExtra(Intent.EXTRA_TEXT, report)
     try {
-        context.startActivity(Intent.createChooser(send, str(R.string.share_report)))
+        context.startActivity(Intent.createChooser(send, subject))
     } catch (_: ActivityNotFoundException) {
         // Nothing can receive text; the report can still be read on screen.
     }
@@ -48,6 +48,8 @@ private fun CrashDialog(
     onDismiss: () -> Unit,
     title: String = str(R.string.crash_report),
     note: String = str(R.string.crash_report_privacy),
+    shareLabel: String = str(R.string.share_report),
+    subject: String = str(R.string.crash_report_subject),
 ) {
     val context = LocalContext.current
     AlertDialog(
@@ -71,7 +73,7 @@ private fun CrashDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { share(context, report) }) { Text(str(R.string.share_report)) }
+            TextButton(onClick = { share(context, report, subject) }) { Text(shareLabel) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(str(R.string.close)) }
@@ -110,6 +112,8 @@ fun CrashReportRow() {
             onDismiss = { log = null },
             title = str(R.string.engine_log),
             note = str(R.string.engine_log_privacy),
+            shareLabel = str(R.string.share_log),
+            subject = str(R.string.engine_log_subject),
         )
     }
     val current = report

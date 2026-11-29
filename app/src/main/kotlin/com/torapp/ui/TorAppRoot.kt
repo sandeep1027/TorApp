@@ -1,5 +1,21 @@
 package com.torapp.ui
 
+import com.torapp.ui.components.isWideScreen
+import com.torapp.ui.components.hasTwoPanes
+import com.torapp.ui.components.EmptyState
+import com.torapp.ui.components.Centered
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.ViewModelStore
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Box
+import com.torapp.ui.screens.HomeScreen
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.rounded.Home
 import com.torapp.ui.screens.SiteBrowserScreen
 import com.torapp.ui.screens.BrowserPick
 import com.torapp.core.search.BrowseSite
@@ -102,9 +118,11 @@ private class Tab(
 }
 
 private val TABS = listOf(
+    Tab("home", Icons.Rounded.Home) { str(R.string.home) },
     Tab("search", Icons.Rounded.Search) { str(R.string.search) },
-    Tab("downloads", Icons.Rounded.Download) { str(R.string.downloads) },
-    Tab("library", Icons.Rounded.VideoLibrary) { str(R.string.library) },
+    // Short names, so that five tabs fit in every language.
+    Tab("downloads", Icons.Rounded.Download) { str(R.string.tab_downloads) },
+    Tab("library", Icons.Rounded.VideoLibrary) { str(R.string.tab_library) },
     Tab("settings", Icons.Rounded.Settings) { str(R.string.settings) },
 )
 
@@ -154,11 +172,15 @@ fun TorAppRoot(
         ThemeMode.LIGHT -> false
     }
 
-    TorAppTheme(darkTheme = darkTheme) {
+    TorAppTheme(
+        darkTheme = darkTheme,
+        pureBlack = settings.pureBlack,
+        dynamicColor = settings.dynamicColor,
+    ) {
         val navController = rememberNavController()
         // Every jump to a top-level tab goes through here. A plain navigate()
         // to a tab leaves a stack that the bottom bar's save/restore can bring
-        // back when Search is tapped, so Search is only ever popped back to.
+        // back when the first tab is tapped, so Home is only ever popped back to.
         val openTab: (String, Boolean) -> Unit = { tabRoute, restore ->
             if (tabRoute == TABS.first().route) {
                 navController.popBackStack(tabRoute, inclusive = false, saveState = true)
@@ -321,11 +343,12 @@ fun TorAppRoot(
         // A television gets a side rail within reach of the remote, and a
         // margin for screens that crop their edges.
         val tv = remember(context) { isTelevision(context) }
+        val sideRail = tv || isWideScreen()
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
-                if (showBottomBar && !tv) {
+                if (showBottomBar && !sideRail) {
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface,
                     ) {
@@ -351,7 +374,14 @@ fun TorAppRoot(
                                         Icon(tab.icon, contentDescription = tab.label)
                                     }
                                 },
-                                label = { Text(tab.label) },
+                                label = {
+                                    Text(
+                                        tab.label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
                             )
                         }
                     }
@@ -359,16 +389,28 @@ fun TorAppRoot(
             },
         ) { padding ->
             Row(modifier = Modifier.padding(padding)) {
-            if (tv && showBottomBar) {
-                NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+            if (sideRail && showBottomBar) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    // The scaffold has already kept clear of the system bars.
+                    windowInsets = WindowInsets(0),
+                ) {
                     Spacer(Modifier.weight(1f))
                     TABS.forEach { tab ->
                         NavigationRailItem(
                             selected = route == tab.route,
                             onClick = { openTab(tab.route, true) },
                             modifier = Modifier.focusOutline(RoundedCornerShape(16.dp)),
-                            icon = { Icon(tab.icon, contentDescription = null) },
-                            label = { Text(tab.label) },
+                            icon = {
+                                if (tab.route == "downloads" && activeCount > 0) {
+                                    BadgedBox(badge = { Badge { Text(activeCount.toString()) } }) {
+                                        Icon(tab.icon, contentDescription = null)
+                                    }
+                                } else {
+                                    Icon(tab.icon, contentDescription = null)
+                                }
+                            },
+                            label = { Text(tab.label, maxLines = 1, softWrap = false) },
                         )
                     }
                     Spacer(Modifier.weight(1f))
@@ -376,7 +418,7 @@ fun TorAppRoot(
             }
             NavHost(
                 navController = navController,
-                startDestination = "search",
+                startDestination = "home",
                 // The player uses the whole screen.
                 modifier = Modifier
                     .weight(1f)
@@ -385,6 +427,22 @@ fun TorAppRoot(
                         vertical = if (tv && showBottomBar) 16.dp else 0.dp,
                     ),
             ) {
+                composable("home") {
+                    Centered {
+                        HomeScreen(
+                            container = container,
+                            onSearch = { openTab("search", true) },
+                            onDownloads = { openTab("downloads", false) },
+                            onLibrary = { openTab("library", false) },
+                            onCalendar = { navController.navigate("calendar") },
+                            onPlay = playItem,
+                            onContinue = { id, path, streaming ->
+                                val screen = if (streaming) "stream" else "player"
+                                navController.navigate("$screen/$id${fileQuery(path)}")
+                            },
+                        )
+                    }
+                }
                 composable("search") {
                     SearchScreen(
                         viewModel = searchVm,
@@ -438,20 +496,69 @@ fun TorAppRoot(
                     )
                 }
                 composable("downloads") {
-                    DownloadsScreen(
-                        viewModel = downloadsVm,
-                        onStream = { id, path ->
-                            // A chosen file opens in the built-in player.
-                            if (path == null) {
-                                streamItem(id)
-                            } else {
-                                navController.navigate("stream/$id${fileQuery(path)}")
+                    val twoPanes = hasTwoPanes()
+                    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+                    val shown = chosen?.takeIf { id -> downloads.any { it.id == id } }
+                    val list: @Composable () -> Unit = {
+                        DownloadsScreen(
+                            viewModel = downloadsVm,
+                            onStream = { id, path ->
+                                // A chosen file opens in the built-in player.
+                                if (path == null) {
+                                    streamItem(id)
+                                } else {
+                                    navController.navigate("stream/$id${fileQuery(path)}")
+                                }
+                            },
+                            onDetails = {
+                                if (twoPanes) chosen = it else navController.navigate("torrent/$it")
+                            },
+                            onShare = shareItem,
+                            onSelectFiles = { navController.navigate("select/$it") },
+                            chosenId = shown.takeIf { twoPanes },
+                        )
+                    }
+                    if (!twoPanes || downloads.isEmpty()) {
+                        list()
+                    } else {
+                        Row {
+                            Box(Modifier.weight(1f)) { list() }
+                            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Box(Modifier.weight(1f)) {
+                                if (shown == null) {
+                                    EmptyState(
+                                        icon = Icons.Rounded.Info,
+                                        title = str(R.string.torrent_details),
+                                        body = str(R.string.choose_a_download),
+                                    )
+                                } else {
+                                    key(shown) {
+                                        // Its updates stop when another one is chosen.
+                                        val owner = remember {
+                                            object : ViewModelStoreOwner {
+                                                override val viewModelStore = ViewModelStore()
+                                            }
+                                        }
+                                        DisposableEffect(Unit) {
+                                            onDispose { owner.viewModelStore.clear() }
+                                        }
+                                        TorrentDetailsScreen(
+                                            viewModel = viewModel(
+                                                viewModelStoreOwner = owner,
+                                                factory = AppViewModelFactory(container, shown),
+                                            ),
+                                            onBack = { chosen = null },
+                                            onNotice = { message ->
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar(message)
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
                             }
-                        },
-                        onDetails = { navController.navigate("torrent/$it") },
-                        onShare = shareItem,
-                        onSelectFiles = { navController.navigate("select/$it") },
-                    )
+                        }
+                    }
                 }
                 composable("library") {
                     LibraryScreen(
@@ -524,37 +631,39 @@ fun TorAppRoot(
                     )
                 }
                 composable("settings") {
-                    SettingsScreen(
-                        viewModel = settingsVm,
-                        debrid = container.debrid,
-                        onNotice = { message ->
-                            scope.launch { snackbarHostState.showSnackbar(message) }
-                        },
-                        onOpenWatchlist = { navController.navigate("watchlist") },
-                        onOpenStatistics = { navController.navigate("statistics") },
-                        onExportBackup = { uri, includeSecrets ->
-                            scope.launch {
-                                val ok = container.backupManager.export(uri, includeSecrets)
-                                snackbarHostState.showSnackbar(
-                                    if (ok) str(R.string.backup_exported) else str(R.string.backup_export_failed),
-                                )
-                            }
-                        },
-                        onImportBackup = { uri ->
-                            scope.launch {
-                                val ok = container.backupManager.import(uri)
-                                snackbarHostState.showSnackbar(
-                                    if (ok) str(R.string.backup_restored_downloads_are_paused) else str(R.string.restore_failed),
-                                )
-                            }
-                        },
-                        onCleanupHistory = { days ->
-                            scope.launch {
-                                val removed = container.repository.cleanupOldHistory(days)
-                                snackbarHostState.showSnackbar(str(R.string.removed_old_item_s, removed))
-                            }
-                        },
-                    )
+                    Centered {
+                        SettingsScreen(
+                            viewModel = settingsVm,
+                            debrid = container.debrid,
+                            onNotice = { message ->
+                                scope.launch { snackbarHostState.showSnackbar(message) }
+                            },
+                            onOpenWatchlist = { navController.navigate("watchlist") },
+                            onOpenStatistics = { navController.navigate("statistics") },
+                            onExportBackup = { uri, includeSecrets ->
+                                scope.launch {
+                                    val ok = container.backupManager.export(uri, includeSecrets)
+                                    snackbarHostState.showSnackbar(
+                                        if (ok) str(R.string.backup_exported) else str(R.string.backup_export_failed),
+                                    )
+                                }
+                            },
+                            onImportBackup = { uri ->
+                                scope.launch {
+                                    val ok = container.backupManager.import(uri)
+                                    snackbarHostState.showSnackbar(
+                                        if (ok) str(R.string.backup_restored_downloads_are_paused) else str(R.string.restore_failed),
+                                    )
+                                }
+                            },
+                            onCleanupHistory = { days ->
+                                scope.launch {
+                                    val removed = container.repository.cleanupOldHistory(days)
+                                    snackbarHostState.showSnackbar(str(R.string.removed_old_item_s, removed))
+                                }
+                            },
+                        )
+                    }
                 }
                 composable("watchlist") {
                     val watchVm: WatchlistViewModel = viewModel(

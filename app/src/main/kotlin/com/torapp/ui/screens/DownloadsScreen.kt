@@ -1,5 +1,11 @@
 package com.torapp.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import com.torapp.ui.components.timeLeft
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Bookmark
 import com.torapp.core.transfer.Stall
 import com.torapp.core.transfer.Health
 import com.torapp.R
@@ -83,7 +89,6 @@ import com.torapp.ui.components.sourceTag
 import com.torapp.core.format.cleanText
 import com.torapp.core.format.formatBytes
 import com.torapp.core.format.formatBytesPerSec
-import com.torapp.core.format.formatEta
 import com.torapp.core.model.SourceId
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -100,6 +105,8 @@ fun DownloadsScreen(
     onDetails: (String) -> Unit,
     onSelectFiles: (String) -> Unit,
     onShare: (String) -> Unit,
+    /** The download whose details are shown beside the list, if any. */
+    chosenId: String? = null,
 ) {
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val health by viewModel.health.collectAsStateWithLifecycle()
@@ -179,6 +186,7 @@ fun DownloadsScreen(
                         onShare = { onShare(record.id) },
                         onKeep = { viewModel.keep(record.id) },
                         health = health[record.id],
+                        chosen = record.id == chosenId,
                         onReconnect = { viewModel.reconnect(record.id) },
                         onRecheck = { viewModel.recheck(record.id) },
                     )
@@ -373,6 +381,7 @@ private fun DownloadCard(
     health: Health?,
     onReconnect: () -> Unit,
     onRecheck: () -> Unit,
+    chosen: Boolean,
 ) {
     var menu by remember { mutableStateOf(false) }
     val statusColor = when (record.status) {
@@ -383,46 +392,80 @@ private fun DownloadCard(
         DownloadStatus.SELECTING -> MaterialTheme.colorScheme.secondary
         DownloadStatus.SEEDING -> Good
     }
-    val statusText = when (record.status) {
-        DownloadStatus.DOWNLOADING -> str(R.string.downloading_4)
-        DownloadStatus.QUEUED -> record.scheduledAt?.let { str(R.string.scheduled_2, formatClock(it)) } ?: str(R.string.queued_2)
+    val canStream = record.kind == DownloadKind.TORRENT &&
+        record.status != DownloadStatus.SELECTING &&
+        record.downloadedBytes > 0 &&
+        record.status != DownloadStatus.FAILED &&
+        record.filePaths.any { isMediaFile(it) }
+    // The one thing most likely wanted now; everything else is in the menu.
+    val main: Triple<ImageVector, String, () -> Unit> = when {
+        canStream && record.status != DownloadStatus.PAUSED ->
+            Triple(Icons.Rounded.PlayArrow, str(R.string.stream_2), onStream)
+        record.status == DownloadStatus.PAUSED ->
+            Triple(Icons.Rounded.PlayArrow, str(R.string.resume), onResume)
+        record.status == DownloadStatus.FAILED ->
+            Triple(Icons.Rounded.Refresh, str(R.string.retry), onRetry)
+        record.status == DownloadStatus.SELECTING ->
+            Triple(Icons.Rounded.Checklist, str(R.string.select_files), onSelectFiles)
+        record.status == DownloadStatus.SEEDING ->
+            Triple(Icons.Rounded.Close, str(R.string.stop_seeding), onStopSeeding)
+        else -> Triple(Icons.Rounded.Pause, str(R.string.pause), onPause)
+    }
+    val status = when (record.status) {
+        DownloadStatus.DOWNLOADING -> listOf(
+            formatBytesPerSec(record.speed),
+            str(R.string.peers, record.peers),
+            timeLeft(record.etaSeconds),
+        ).filter { it.isNotBlank() }.joinToString(" · ")
+        DownloadStatus.QUEUED -> record.scheduledAt?.let { str(R.string.scheduled_2, formatClock(it)) }
+            ?: record.error?.let(com.torapp.data.TransferPolicy::display)
+            ?: str(R.string.waiting_for_a_download_slot)
         DownloadStatus.PAUSED -> str(R.string.paused)
-        DownloadStatus.FAILED -> str(R.string.failed)
+        DownloadStatus.FAILED -> record.error ?: str(R.string.the_download_stopped)
         DownloadStatus.SELECTING -> str(R.string.select_files)
         DownloadStatus.SEEDING -> str(R.string.seeding_2)
     }
+    val amount = listOfNotNull(
+        if (record.totalBytes > 0) {
+            "${record.progress}% · " + str(
+                R.string.size_of,
+                formatBytes(record.downloadedBytes),
+                formatBytes(record.totalBytes),
+            )
+        } else {
+            str(R.string.size_unknown)
+        },
+        SourceId.fromKey(record.source.orEmpty())?.let { sourceTag(it) },
+        record.provider,
+    ).joinToString(" · ")
+
     Card(
+        onClick = {
+            when {
+                record.status == DownloadStatus.SELECTING -> onSelectFiles()
+                record.kind == DownloadKind.TORRENT -> onDetails()
+                else -> menu = true
+            }
+        },
         modifier = Modifier
             .fillMaxWidth()
             .focusOutline(MaterialTheme.shapes.large),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = MaterialTheme.shapes.large,
+        border = if (chosen) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(statusColor.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = when (record.status) {
-                            DownloadStatus.FAILED -> Icons.Rounded.ErrorOutline
-                            DownloadStatus.PAUSED -> Icons.Rounded.Pause
-                            DownloadStatus.SELECTING -> Icons.Rounded.Checklist
-                            DownloadStatus.SEEDING -> Icons.Rounded.CloudUpload
-                            else -> Icons.Rounded.CloudDownload
-                        },
-                        contentDescription = null,
-                        tint = statusColor,
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = cleanText(record.name),
@@ -431,190 +474,91 @@ private fun DownloadCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(3.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = statusColor,
-                        )
-                    }
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = statusColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                when (record.status) {
-                    DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> IconButton(onClick = onPause) {
-                        Icon(Icons.Rounded.Pause, contentDescription = str(R.string.pause))
-                    }
-                    DownloadStatus.PAUSED -> IconButton(onClick = onResume) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = str(R.string.resume))
-                    }
-                    DownloadStatus.FAILED -> IconButton(onClick = onRetry) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = str(R.string.retry))
-                    }
-                    DownloadStatus.SELECTING -> IconButton(onClick = onSelectFiles) {
-                        Icon(Icons.Rounded.Checklist, contentDescription = str(R.string.select_files))
-                    }
-                    DownloadStatus.SEEDING -> IconButton(onClick = onStopSeeding) {
-                        Icon(Icons.Rounded.Close, contentDescription = str(R.string.stop_seeding))
-                    }
-                }
-                val canStream = record.kind == DownloadKind.TORRENT &&
-                    record.status != DownloadStatus.SELECTING &&
-                    record.downloadedBytes > 0 &&
-                    record.status != DownloadStatus.FAILED &&
-                    record.filePaths.any { isMediaFile(it) }
-                if (canStream) {
-                    IconButton(onClick = onStream) {
-                        Icon(Icons.Rounded.PlayCircle, contentDescription = str(R.string.stream_2))
-                    }
+                FilledTonalIconButton(onClick = main.third) {
+                    Icon(main.first, contentDescription = main.second)
                 }
                 Box {
                     IconButton(onClick = { menu = true }) {
                         Icon(Icons.Rounded.MoreVert, contentDescription = str(R.string.more))
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        @Composable
+                        fun entry(text: String, icon: ImageVector, action: () -> Unit) {
+                            DropdownMenuItem(
+                                text = { Text(text) },
+                                leadingIcon = { Icon(icon, null) },
+                                onClick = { menu = false; action() },
+                            )
+                        }
+                        if (canStream) entry(str(R.string.stream_2), Icons.Rounded.PlayCircle, onStream)
+                        if (record.status == DownloadStatus.DOWNLOADING ||
+                            record.status == DownloadStatus.QUEUED
+                        ) {
+                            entry(str(R.string.pause), Icons.Rounded.Pause, onPause)
+                        }
+                        if (record.status == DownloadStatus.PAUSED) {
+                            entry(str(R.string.resume), Icons.Rounded.PlayArrow, onResume)
+                        }
+                        if (record.status == DownloadStatus.SEEDING) {
+                            entry(str(R.string.stop_seeding), Icons.Rounded.Close, onStopSeeding)
+                        }
                         if (record.status == DownloadStatus.QUEUED) {
-                            DropdownMenuItem(
-                                text = { Text(str(R.string.move_up)) },
-                                leadingIcon = { Icon(Icons.Rounded.KeyboardArrowUp, null) },
-                                onClick = { menu = false; onMoveUp() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(str(R.string.move_down)) },
-                                leadingIcon = { Icon(Icons.Rounded.KeyboardArrowDown, null) },
-                                onClick = { menu = false; onMoveDown() },
-                            )
+                            entry(str(R.string.move_up), Icons.Rounded.KeyboardArrowUp, onMoveUp)
+                            entry(str(R.string.move_down), Icons.Rounded.KeyboardArrowDown, onMoveDown)
                         }
                         if (record.status != DownloadStatus.SEEDING &&
                             record.status != DownloadStatus.SELECTING
                         ) {
-                            DropdownMenuItem(
-                                text = { Text(str(R.string.schedule)) },
-                                leadingIcon = { Icon(Icons.Rounded.Schedule, null) },
-                                onClick = { menu = false; onSchedule() },
-                            )
+                            entry(str(R.string.schedule), Icons.Rounded.Schedule, onSchedule)
+                        }
+                        if (canStream && record.deleteAfterWatching) {
+                            entry(str(R.string.keep_after_watching), Icons.Rounded.Bookmark, onKeep)
                         }
                         if (canStream) {
-                            if (record.deleteAfterWatching) {
-                                DropdownMenuItem(
-                                    text = { Text(str(R.string.keep_after_watching)) },
-                                    onClick = { menu = false; onKeep() },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text(str(R.string.play_on_another_device)) },
-                                leadingIcon = { Icon(Icons.Rounded.Cast, null) },
-                                onClick = { menu = false; onShare() },
-                            )
+                            entry(str(R.string.play_on_another_device), Icons.Rounded.Cast, onShare)
                         }
                         if (record.kind == DownloadKind.TORRENT) {
-                            DropdownMenuItem(
-                                text = { Text(str(R.string.torrent_details)) },
-                                leadingIcon = { Icon(Icons.Rounded.Info, null) },
-                                onClick = { menu = false; onDetails() },
-                            )
+                            entry(str(R.string.torrent_details), Icons.Rounded.Info, onDetails)
                         }
-                        DropdownMenuItem(
-                            text = { Text(str(R.string.remove)) },
-                            leadingIcon = { Icon(Icons.Rounded.Close, null) },
-                            onClick = { menu = false; onCancel() },
-                        )
+                        entry(str(R.string.remove), Icons.Rounded.Delete, onCancel)
                     }
                 }
             }
-
-            Spacer(Modifier.height(12.dp))
-
             LinearProgressIndicator(
                 progress = { record.progress / 100f },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(7.dp)
+                    .padding(end = 8.dp)
+                    .height(6.dp)
                     .clip(CircleShape),
                 color = statusColor,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
             )
-
-            Spacer(Modifier.height(9.dp))
-
-            if (record.status == DownloadStatus.FAILED) {
+            Text(
+                text = amount,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (record.status == DownloadStatus.DOWNLOADING && health != null) {
                 Text(
-                    text = record.error ?: str(R.string.the_download_stopped),
+                    text = stallText(health, record.progress),
                     style = MaterialTheme.typography.bodySmall,
-                    color = Bad,
+                    color = MaterialTheme.colorScheme.tertiary,
                 )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "${record.progress}%",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    if (record.status == DownloadStatus.DOWNLOADING) {
-                        StatPill(
-                            Icons.Rounded.Speed,
-                            formatBytesPerSec(record.speed).ifEmpty { "…" },
-                            tint = Good,
-                        )
-                        StatPill(Icons.Rounded.People, "${record.peers}")
-                        formatEta(record.etaSeconds).takeIf { it.isNotEmpty() }?.let {
-                            StatPill(Icons.Rounded.Schedule, it)
-                        }
-                    } else if (record.status == DownloadStatus.QUEUED) {
-                        Text(
-                            text = record.scheduledAt?.let { str(R.string.scheduled_2, formatClock(it)) }
-                                ?: record.error?.let(com.torapp.data.TransferPolicy::display)
-                                ?: str(R.string.waiting_for_a_download_slot),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(5.dp))
-                Text(
-                    text = buildString {
-                        if (record.totalBytes > 0) {
-                            append(formatBytes(record.downloadedBytes))
-                            append(" of ")
-                            append(formatBytes(record.totalBytes))
-                        } else {
-                            append(str(R.string.size_unknown))
-                        }
-                        val sourceId = SourceId.fromKey(record.source.orEmpty())
-                        if (sourceId != null) {
-                            append("  ·  ")
-                            append(sourceTag(sourceId))
-                        }
-                        record.provider?.let {
-                            append("  ·  ")
-                            append(it)
-                        }
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (record.status == DownloadStatus.DOWNLOADING && health != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = stallText(health, record.progress),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.tertiary,
-                    )
-                    if (health.stuck) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = onReconnect) { Text(str(R.string.retry)) }
-                            // Without a file list there is nothing to compare.
-                            if (record.filePaths.isNotEmpty() && health.stall != Stall.NOT_RUNNING) {
-                                TextButton(onClick = onRecheck) {
-                                    Text(str(R.string.recheck_files))
-                                }
-                            }
+                if (health.stuck) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = onReconnect) { Text(str(R.string.retry)) }
+                        // Without a file list there is nothing to compare.
+                        if (record.filePaths.isNotEmpty() && health.stall != Stall.NOT_RUNNING) {
+                            TextButton(onClick = onRecheck) { Text(str(R.string.recheck_files)) }
                         }
                     }
                 }

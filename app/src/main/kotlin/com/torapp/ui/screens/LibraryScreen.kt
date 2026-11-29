@@ -1,5 +1,14 @@
 package com.torapp.ui.screens
 
+import com.torapp.ui.components.isWideScreen
+import com.torapp.ui.components.relativeTime
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.background
 import androidx.compose.material.icons.rounded.Bookmark
 import com.torapp.R
 import com.torapp.i18n.str
@@ -96,7 +105,6 @@ import com.torapp.ui.components.SourceTag
 import com.torapp.ui.components.StatPill
 import com.torapp.core.format.cleanText
 import com.torapp.core.format.formatBytes
-import com.torapp.core.format.formatRelative
 import com.torapp.core.model.SourceId
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 
@@ -170,6 +178,11 @@ fun LibraryScreen(
         shown
     }
     val context = LocalContext.current
+    val uiPrefs = remember { context.getSharedPreferences("torapp_ui", Context.MODE_PRIVATE) }
+    var grid by remember { mutableStateOf(uiPrefs.getBoolean("library_grid", true)) }
+    // As many posters across as fit at a readable size.
+    val side = if (isWideScreen()) 120 else 40
+    val columns = ((LocalConfiguration.current.screenWidthDp - side) / 120).coerceIn(2, 8)
     var pendingDelete by remember { mutableStateOf<HistoryRecord?>(null) }
     var deleteFiles by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -177,7 +190,46 @@ fun LibraryScreen(
 
     LaunchedEffect(focusId, history) {
         val target = focusId?.let { id -> shown.indexOfFirst { it.id == id } } ?: -1
-        if (target >= 0) listState.animateScrollToItem(target + if (showContinue) 2 else 1)
+        val row = if (grid) target / columns else target
+        if (target >= 0) listState.animateScrollToItem(row + if (showContinue) 2 else 1)
+    }
+
+    val card: @Composable (HistoryRecord) -> Unit = { record ->
+        LibraryCard(
+            record = record,
+            nowSeconds = nowSeconds,
+            highlight = record.id == focusId,
+            onPlay = {
+                if (resolveMediaFiles(record).isEmpty()) {
+                    onNotice(str(R.string.no_playable_media_in_this_torrent))
+                } else {
+                    onPlay(record.id)
+                }
+            },
+            onCopy = {
+                copyText(context, record.magnet)
+                onNotice(str(R.string.magnet_copied))
+            },
+            onStream = { onStream(record.id) },
+            onDetails = { onDetails(record.id) },
+            onExportFolder = { onExportFolder(record.id) },
+            onExportDownloads = { onExportDownloads(record.id) },
+            onShare = { shareText(context, record.magnet) },
+            onShareNetwork = { onShare(record.id) },
+            onKeep = { viewModel.keep(record.id) },
+            onDelete = {
+                pendingDelete = record
+                deleteFiles = false
+            },
+            grid = grid,
+            progress = if (grid) {
+                remember(record, watched, resumeEntries) {
+                    watchedShare(record, watched, resumeEntries)
+                }
+            } else {
+                0f
+            },
+        )
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -223,6 +275,14 @@ fun LibraryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 FilterChip(
+                                    selected = grid,
+                                    onClick = {
+                                        grid = !grid
+                                        uiPrefs.edit().putBoolean("library_grid", grid).apply()
+                                    },
+                                    label = { Text(str(R.string.grid)) },
+                                )
+                                FilterChip(
                                     selected = byShow,
                                     onClick = { byShow = !byShow },
                                     label = { Text(str(R.string.by_show)) },
@@ -262,34 +322,17 @@ fun LibraryScreen(
                         )
                     }
                 }
-                items(listed, key = { it.id }) { record ->
-                    LibraryCard(
-                        record = record,
-                        nowSeconds = nowSeconds,
-                        highlight = record.id == focusId,
-                        onPlay = {
-                            if (resolveMediaFiles(record).isEmpty()) {
-                                onNotice(str(R.string.no_playable_media_in_this_torrent))
-                            } else {
-                                onPlay(record.id)
+                if (grid) {
+                    items(listed.chunked(columns), key = { it.first().id }) { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { record ->
+                                Box(Modifier.weight(1f)) { card(record) }
                             }
-                        },
-                        onCopy = {
-                            copyText(context, record.magnet)
-                            onNotice(str(R.string.magnet_copied))
-                        },
-                        onStream = { onStream(record.id) },
-                        onDetails = { onDetails(record.id) },
-                        onExportFolder = { onExportFolder(record.id) },
-                        onExportDownloads = { onExportDownloads(record.id) },
-                        onShare = { shareText(context, record.magnet) },
-                        onShareNetwork = { onShare(record.id) },
-                        onKeep = { viewModel.keep(record.id) },
-                        onDelete = {
-                            pendingDelete = record
-                            deleteFiles = false
-                        },
-                    )
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                } else {
+                    items(listed, key = { it.id }) { record -> card(record) }
                 }
             }
         }
@@ -351,201 +394,212 @@ private fun LibraryCard(
     onShareNetwork: () -> Unit,
     onKeep: () -> Unit,
     onDelete: () -> Unit,
+    /** Shown as a poster in a grid rather than as a row. */
+    grid: Boolean,
+    /** Share of this item already watched, 0..1. */
+    progress: Float,
 ) {
     val media = remember(record) { resolveMediaFiles(record) }
     val info = rememberMediaInfo(record.name)
     var about by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .focusOutline(MaterialTheme.shapes.large),
-        colors = CardDefaults.cardColors(
-            containerColor = if (highlight) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surface
-            },
-        ),
-        shape = MaterialTheme.shapes.large,
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(width = 88.dp, height = 56.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = media.isNotEmpty(), onClick = onPlay),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (info?.posterUrl != null) {
-                    Poster(info.posterUrl, Modifier.matchParentSize())
-                } else {
-                    VideoThumbnail(media.firstOrNull(), Modifier.matchParentSize())
-                }
-                if (media.isNotEmpty()) {
-                    Icon(
-                        Icons.Rounded.PlayCircle,
-                        contentDescription = str(R.string.play),
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp),
+    val overflow: @Composable () -> Unit = {
+        Box {
+            IconButton(onClick = { menu = true }) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = str(R.string.more))
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text(if (media.isEmpty()) str(R.string.no_playable_file) else str(R.string.play)) },
+                    leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
+                    enabled = media.isNotEmpty(),
+                    onClick = {
+                        menu = false
+                        onPlay()
+                    },
+                )
+                if (info != null) {
+                    DropdownMenuItem(
+                        text = { Text(str(R.string.about_this_title)) },
+                        leadingIcon = { Icon(Icons.Rounded.Movie, null) },
+                        onClick = {
+                            menu = false
+                            about = true
+                        },
                     )
                 }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = cleanText(record.name),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                DropdownMenuItem(
+                    text = { Text(str(R.string.stream_to_player)) },
+                    leadingIcon = { Icon(Icons.Rounded.PlayCircle, null) },
+                    enabled = media.isNotEmpty(),
+                    onClick = {
+                        menu = false
+                        onStream()
+                    },
                 )
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                if (record.provider == null) {
+                    DropdownMenuItem(
+                        text = { Text(str(R.string.torrent_details)) },
+                        leadingIcon = { Icon(Icons.Rounded.Info, null) },
+                        onClick = {
+                            menu = false
+                            onDetails()
+                        },
+                    )
+                }
+                if (record.deleteAfterWatching) {
+                    DropdownMenuItem(
+                        text = { Text(str(R.string.keep_after_watching)) },
+                        leadingIcon = { Icon(Icons.Rounded.Bookmark, null) },
+                        onClick = {
+                            menu = false
+                            onKeep()
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text(str(R.string.play_on_another_device)) },
+                    leadingIcon = { Icon(Icons.Rounded.Cast, null) },
+                    enabled = media.isNotEmpty(),
+                    onClick = {
+                        menu = false
+                        onShareNetwork()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(str(R.string.export_to_folder)) },
+                    leadingIcon = { Icon(Icons.Rounded.Folder, null) },
+                    enabled = media.isNotEmpty(),
+                    onClick = {
+                        menu = false
+                        onExportFolder()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(str(R.string.export_to_downloads)) },
+                    leadingIcon = { Icon(Icons.Rounded.Download, null) },
+                    enabled = media.isNotEmpty(),
+                    onClick = {
+                        menu = false
+                        onExportDownloads()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(str(R.string.copy_magnet)) },
+                    leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
+                    onClick = {
+                        menu = false
+                        onCopy()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(str(R.string.share_magnet)) },
+                    leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                    onClick = {
+                        menu = false
+                        onShare()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(str(R.string.remove_2)) },
+                    leadingIcon = { Icon(Icons.Rounded.Delete, null) },
+                    onClick = {
+                        menu = false
+                        onDelete()
+                    },
+                )
+            }
+        }
+    }
+    if (grid) {
+        PosterTile(record, media, info?.posterUrl, progress, highlight, onPlay, overflow)
+    } else {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusOutline(MaterialTheme.shapes.large),
+            colors = CardDefaults.cardColors(
+                containerColor = if (highlight) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+            ),
+            shape = MaterialTheme.shapes.large,
+        ) {
+            Row(
+                modifier = Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 88.dp, height = 56.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = media.isNotEmpty(), onClick = onPlay),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    SourceTag(SourceId.fromKey(record.source.orEmpty()))
-                    record.provider?.let {
+                    if (info?.posterUrl != null) {
+                        Poster(info.posterUrl, Modifier.matchParentSize())
+                    } else {
+                        VideoThumbnail(media.firstOrNull(), Modifier.matchParentSize())
+                    }
+                    if (media.isNotEmpty()) {
+                        Icon(
+                            Icons.Rounded.PlayCircle,
+                            contentDescription = str(R.string.play),
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = cleanText(record.name),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SourceTag(SourceId.fromKey(record.source.orEmpty()))
+                        record.provider?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        StatPill(Icons.AutoMirrored.Rounded.InsertDriveFile, str(R.string.playable, media.size))
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = buildString {
+                            append(relativeTime(record.completedAt / 1000, nowSeconds))
+                            if (record.sizeBytes > 0) {
+                                append(" · ")
+                                append(formatBytes(record.sizeBytes))
+                            }
+                            if (media.isEmpty()) {
+                                append(" · "); append(str(R.string.no_playable_file))
+                            }
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (record.deleteAfterWatching) {
                         Text(
-                            text = it,
+                            text = str(R.string.deleted_after_watching),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    StatPill(Icons.AutoMirrored.Rounded.InsertDriveFile, str(R.string.playable, media.size))
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = buildString {
-                        append(formatRelative(record.completedAt / 1000, nowSeconds))
-                        if (record.sizeBytes > 0) {
-                            append(" · ")
-                            append(formatBytes(record.sizeBytes))
-                        }
-                        if (media.isEmpty()) {
-                            append(" · "); append(str(R.string.no_playable_file))
-                        }
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (record.deleteAfterWatching) {
-                    Text(
-                        text = str(R.string.deleted_after_watching),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-            Box {
-                IconButton(onClick = { menu = true }) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = str(R.string.more))
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(if (media.isEmpty()) str(R.string.no_playable_file) else str(R.string.play)) },
-                        leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
-                        enabled = media.isNotEmpty(),
-                        onClick = {
-                            menu = false
-                            onPlay()
-                        },
-                    )
-                    if (info != null) {
-                        DropdownMenuItem(
-                            text = { Text(str(R.string.about_this_title)) },
-                            leadingIcon = { Icon(Icons.Rounded.Movie, null) },
-                            onClick = {
-                                menu = false
-                                about = true
-                            },
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text(str(R.string.stream_to_player)) },
-                        leadingIcon = { Icon(Icons.Rounded.PlayCircle, null) },
-                        enabled = media.isNotEmpty(),
-                        onClick = {
-                            menu = false
-                            onStream()
-                        },
-                    )
-                    if (record.provider == null) {
-                        DropdownMenuItem(
-                            text = { Text(str(R.string.torrent_details)) },
-                            leadingIcon = { Icon(Icons.Rounded.Info, null) },
-                            onClick = {
-                                menu = false
-                                onDetails()
-                            },
-                        )
-                    }
-                    if (record.deleteAfterWatching) {
-                        DropdownMenuItem(
-                            text = { Text(str(R.string.keep_after_watching)) },
-                            leadingIcon = { Icon(Icons.Rounded.Bookmark, null) },
-                            onClick = {
-                                menu = false
-                                onKeep()
-                            },
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text(str(R.string.play_on_another_device)) },
-                        leadingIcon = { Icon(Icons.Rounded.Cast, null) },
-                        enabled = media.isNotEmpty(),
-                        onClick = {
-                            menu = false
-                            onShareNetwork()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(str(R.string.export_to_folder)) },
-                        leadingIcon = { Icon(Icons.Rounded.Folder, null) },
-                        enabled = media.isNotEmpty(),
-                        onClick = {
-                            menu = false
-                            onExportFolder()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(str(R.string.export_to_downloads)) },
-                        leadingIcon = { Icon(Icons.Rounded.Download, null) },
-                        enabled = media.isNotEmpty(),
-                        onClick = {
-                            menu = false
-                            onExportDownloads()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(str(R.string.copy_magnet)) },
-                        leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
-                        onClick = {
-                            menu = false
-                            onCopy()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(str(R.string.share_magnet)) },
-                        leadingIcon = { Icon(Icons.Rounded.Share, null) },
-                        onClick = {
-                            menu = false
-                            onShare()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(str(R.string.remove_2)) },
-                        leadingIcon = { Icon(Icons.Rounded.Delete, null) },
-                        onClick = {
-                            menu = false
-                            onDelete()
-                        },
-                    )
-                }
+                overflow()
             }
         }
     }
@@ -568,7 +622,7 @@ private enum class LibrarySort {
 }
 
 @Composable
-private fun ContinueRow(
+internal fun ContinueRow(
     entries: List<ResumeEntry>,
     history: List<HistoryRecord>,
     downloads: List<DownloadRecord>,
@@ -622,4 +676,92 @@ private fun shareText(context: Context, text: String) {
         putExtra(Intent.EXTRA_TEXT, text)
     }
     context.startActivity(Intent.createChooser(send, str(R.string.share_magnet)))
+}
+
+@Composable
+private fun PosterTile(
+    record: HistoryRecord,
+    media: List<File>,
+    posterUrl: String?,
+    progress: Float,
+    highlight: Boolean,
+    onPlay: () -> Unit,
+    overflow: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .focusOutline(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(enabled = media.isNotEmpty(), onClick = onPlay),
+        ) {
+            if (posterUrl != null) {
+                Poster(posterUrl, Modifier.matchParentSize())
+            } else {
+                VideoThumbnail(media.firstOrNull(), Modifier.matchParentSize())
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f)),
+            ) {
+                CompositionLocalProvider(LocalContentColor provides Color.White) { overflow() }
+            }
+            if (progress >= 1f) {
+                Icon(
+                    Icons.Rounded.CheckCircle,
+                    contentDescription = str(R.string.watched),
+                    tint = Color.White,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+                )
+            } else if (progress > 0f) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                )
+            }
+        }
+        Text(
+            cleanText(record.name),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (highlight) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onBackground
+            },
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (record.deleteAfterWatching) {
+            Text(
+                str(R.string.deleted_after_watching),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+/** How much of an item has been watched, counting a part-watched file in part. */
+private fun watchedShare(
+    record: HistoryRecord,
+    watched: Set<String>,
+    entries: List<ResumeEntry>,
+): Float {
+    val files = resolveMediaFiles(record).map { it.absolutePath }
+    if (files.isEmpty()) return 0f
+    val done = files.sumOf { path ->
+        if (path in watched) {
+            1.0
+        } else {
+            entries.firstOrNull { it.id == record.id && it.path == path }?.fraction?.toDouble()
+                ?: 0.0
+        }
+    }
+    return (done / files.size).toFloat().coerceIn(0f, 1f)
 }

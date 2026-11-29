@@ -50,7 +50,7 @@ import com.torapp.data.WatchRule
 import com.torapp.ui.WatchlistViewModel
 import com.torapp.ui.components.EmptyState
 import com.torapp.ui.components.focusOutline
-import com.torapp.core.format.formatRelative
+import com.torapp.ui.components.relativeTime
 
 @Composable
 fun WatchlistScreen(
@@ -172,7 +172,7 @@ private fun WatchRuleCard(
                 listOf(
                     str(R.string.every_min_minimum_seeders, rule.intervalMinutes, rule.minSeeders),
                     rule.lastChecked.takeIf { it > 0 }?.let {
-                        str(R.string.checked, formatRelative(it / 1000, System.currentTimeMillis() / 1000))
+                        str(R.string.checked, relativeTime(it / 1000, System.currentTimeMillis() / 1000))
                     } ?: str(R.string.never_checked),
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall,

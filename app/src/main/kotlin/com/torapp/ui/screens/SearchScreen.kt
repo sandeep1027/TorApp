@@ -1,5 +1,16 @@
 package com.torapp.ui.screens
 
+import com.torapp.ui.components.hasTwoPanes
+import androidx.compose.runtime.key
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.foundation.layout.fillMaxHeight
+import com.torapp.ui.components.sortName
+import com.torapp.ui.components.relativeTime
+import com.torapp.core.search.SORT_CYCLE
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.foundation.clickable
 import com.torapp.core.search.BrowseSite
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import com.torapp.core.search.bestMatch
@@ -127,14 +138,12 @@ import com.torapp.ui.components.sourceTag
 import com.torapp.core.format.cleanText
 import com.torapp.core.format.formatBytes
 import com.torapp.core.format.formatCount
-import com.torapp.core.format.formatRelative
 import com.torapp.core.format.stripControl
 import com.torapp.core.format.truncate
 import com.torapp.core.debrid.DebridResolution
 import com.torapp.core.model.SearchCategory
 import com.torapp.core.model.SourceId
 import com.torapp.core.model.TorrentResult
-import com.torapp.core.search.sortLabel
 
 private val Good = Color(0xFF86D6A2)
 
@@ -173,7 +182,6 @@ fun SearchScreen(
     }
     var selected by remember { mutableStateOf<TorrentResult?>(null) }
     var debridResult by remember { mutableStateOf<TorrentResult?>(null) }
-    var showFilter by remember { mutableStateOf(false) }
     val nowSeconds = remember(state.results) { System.currentTimeMillis() / 1000 }
     val best = remember(results, state.submittedQuery) {
         bestMatch(results, state.submittedQuery)
@@ -205,207 +213,194 @@ fun SearchScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Box(
+    var showFilters by remember { mutableStateOf(false) }
+    var searchFocused by remember { mutableStateOf(false) }
+    val filtersOn = listOf(
+        state.quality != QualityFilter.ANY,
+        state.sort != null,
+        state.hideDead,
+        state.textFilter.isNotBlank(),
+    ).count { it }
+
+    val twoPanes = hasTwoPanes()
+    // The chosen result, in a sheet or beside the list.
+    val details: @Composable (TorrentResult) -> Unit = { result ->
+        // A sheet goes once something is done; the pane beside the list stays.
+        val close = { if (!twoPanes) selected = null }
+        ResultDetail(
+            result = result,
+            nowSeconds = nowSeconds,
+            onDownload = {
+                viewModel.addDownload(result)
+                close()
+                onNotice(str(R.string.added, truncate(cleanText(result.name), 40)))
+            },
+            onStream = if (result.isWatchable) {
+                {
+                    close()
+                    stream(result)
+                }
+            } else {
+                null
+            },
+            onChooseFiles = {
+                onChooseFiles(result)
+                close()
+            },
+            onCopy = {
+                copyText(context, result.magnet)
+                onNotice(str(R.string.magnet_copied))
+            },
+            onDebrid = { debridResult = result },
+            debridEnabled = debridEnabled,
+            onFollow = {
+                onFollow(result)
+                close()
+            },
+            deleteStreamed = deleteStreamed,
+            onDeleteStreamedChange = onDeleteStreamedChange,
+        )
+    }
+
+    Row(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                            Color.Transparent,
-                        ),
-                    ),
-                ),
+                .padding(start = 20.dp, end = 8.dp, top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
-                PageHeader(
-                    title = "TorApp",
-                    subtitle = str(R.string.curated_torrents_on_your_device),
-                    actions = {
-                        IconButton(
-                            onClick = {
-                                torrentPicker.launch(
-                                    arrayOf("application/x-bittorrent", "application/octet-stream"),
-                                )
-                            },
-                        ) {
-                            Icon(Icons.Rounded.FileOpen, contentDescription = str(R.string.import_torrent_file))
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = viewModel::setQuery,
+                modifier = Modifier
+                    .weight(1f)
+                    .onFocusChanged { searchFocused = it.isFocused },
+                placeholder = {
+                    Text(
+                        str(R.string.search_movies_shows_games),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (state.query.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.setQuery("") }) {
+                            Icon(Icons.Rounded.Close, contentDescription = str(R.string.clear))
                         }
-                        IconButton(onClick = pasteMagnet) {
-                            Icon(Icons.Rounded.ContentPaste, contentDescription = str(R.string.paste_magnet))
-                        }
-                        IconButton(onClick = viewModel::refresh) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = str(R.string.refresh))
-                        }
+                    }
+                },
+                singleLine = true,
+                shape = MaterialTheme.shapes.extraLarge,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = {
+                        keyboard?.hide()
+                        viewModel.submit()
                     },
-                )
-
-                OutlinedTextField(
-                    value = state.query,
-                    onValueChange = viewModel::setQuery,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    placeholder = { Text(str(R.string.search_movies_shows_games)) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (state.query.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.setQuery("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = str(R.string.clear))
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.extraLarge,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(
-                        onSearch = {
-                            keyboard?.hide()
-                            viewModel.submit()
+                ),
+            )
+            Box {
+                var more by remember { mutableStateOf(false) }
+                IconButton(onClick = { more = true }) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = str(R.string.more))
+                }
+                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                    DropdownMenuItem(
+                        text = { Text(str(R.string.refresh)) },
+                        leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
+                        onClick = { more = false; viewModel.refresh() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(str(R.string.paste_magnet)) },
+                        leadingIcon = { Icon(Icons.Rounded.ContentPaste, null) },
+                        onClick = { more = false; pasteMagnet() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(str(R.string.import_torrent_file)) },
+                        leadingIcon = { Icon(Icons.Rounded.FileOpen, null) },
+                        onClick = {
+                            more = false
+                            torrentPicker.launch(
+                                arrayOf("application/x-bittorrent", "application/octet-stream"),
+                            )
                         },
-                    ),
-                )
-
-                // Offered while the box is empty.
-                if (state.query.isEmpty() && recent.isNotEmpty()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(recent, key = { it }) { query ->
-                            AssistChip(
-                                onClick = {
-                                    keyboard?.hide()
-                                    viewModel.searchRecent(query)
-                                },
-                                label = { Text(truncate(query, 24)) },
+                    )
+                    if (state.submittedQuery.isNotBlank()) {
+                        BrowseSite.entries.forEach { site ->
+                            DropdownMenuItem(
+                                text = { Text(str(R.string.search_on, site.label)) },
                                 leadingIcon = {
-                                    Icon(Icons.Rounded.History, null, Modifier.size(18.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null)
+                                },
+                                onClick = {
+                                    more = false
+                                    onBrowse(site, state.submittedQuery)
                                 },
                             )
                         }
-                        item(key = "clear-recent") {
-                            TextButton(onClick = viewModel::clearRecentSearches) { Text(str(R.string.clear)) }
-                        }
                     }
                 }
-
-                Spacer(Modifier.height(10.dp))
-
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(SearchCategory.entries.toList(), key = { it.name }) { category ->
-                        FilterChip(
-                            selected = state.category == category,
-                            onClick = { viewModel.setCategory(category) },
-                            label = { Text(category.label()) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            ),
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(6.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box {
-                        var qualityMenu by remember { mutableStateOf(false) }
-                        FilterChip(
-                            selected = state.quality != QualityFilter.ANY,
-                            onClick = { qualityMenu = true },
-                            label = { Text(state.quality.label) },
-                            trailingIcon = {
-                                Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp))
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            ),
-                        )
-                        DropdownMenu(
-                            expanded = qualityMenu,
-                            onDismissRequest = { qualityMenu = false },
-                        ) {
-                            QualityFilter.entries.forEach { quality ->
-                                DropdownMenuItem(
-                                    text = { Text(quality.label) },
-                                    onClick = {
-                                        viewModel.setQuality(quality)
-                                        qualityMenu = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    AssistChip(
-                        onClick = viewModel::cycleSort,
-                        label = { Text(str(R.string.sort, sortLabel(state.sort))) },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, null, Modifier.size(18.dp)) },
-                    )
-                    FilterChip(
-                        selected = state.hideDead,
-                        onClick = viewModel::toggleHideDead,
-                        label = { Text(str(R.string.alive_only)) },
-                        leadingIcon = { Icon(Icons.Rounded.Whatshot, null, Modifier.size(18.dp)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                    )
-                    AssistChip(
-                        onClick = { showFilter = true },
-                        label = {
-                            Text(
-                                if (state.textFilter.isBlank()) str(R.string.filter)
-                                else str(R.string.filter_2, truncate(state.textFilter, 12)),
-                            )
-                        },
-                        leadingIcon = { Icon(Icons.Rounded.FilterAlt, null, Modifier.size(18.dp)) },
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
             }
         }
 
-        if (state.submittedQuery.isNotBlank()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp),
+        // Earlier searches, while there is nothing else to show for the box.
+        if (state.query.isEmpty() && recent.isNotEmpty() &&
+            (searchFocused || state.submittedQuery.isBlank())
+        ) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    str(R.string.also_search_on),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                BrowseSite.entries.forEach { site ->
+                items(recent, key = { it }) { query ->
                     AssistChip(
-                        onClick = { onBrowse(site, state.submittedQuery) },
-                        label = { Text(site.label) },
-                        trailingIcon = {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
+                        onClick = {
+                            keyboard?.hide()
+                            viewModel.searchRecent(query)
                         },
+                        label = { Text(truncate(query, 24)) },
+                        leadingIcon = { Icon(Icons.Rounded.History, null, Modifier.size(18.dp)) },
                     )
                 }
+                item(key = "clear-recent") {
+                    TextButton(onClick = viewModel::clearRecentSearches) {
+                        Text(str(R.string.clear))
+                    }
+                }
+            }
+        }
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "filters") {
+                FilterChip(
+                    selected = filtersOn > 0,
+                    onClick = { showFilters = true },
+                    label = {
+                        Text(
+                            if (filtersOn == 0) {
+                                str(R.string.filters)
+                            } else {
+                                str(R.string.filters_count, filtersOn)
+                            },
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Rounded.Tune, null, Modifier.size(18.dp)) },
+                )
+            }
+            items(SearchCategory.entries.toList(), key = { it.name }) { category ->
+                FilterChip(
+                    selected = state.category == category,
+                    onClick = { viewModel.setCategory(category) },
+                    label = { Text(category.label()) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                )
             }
         }
 
@@ -462,6 +457,9 @@ fun SearchScreen(
                     actionLabel = str(R.string.try_again),
                     onAction = viewModel::refresh,
                 )
+                if (state.submittedQuery.isNotBlank()) {
+                    SiteLinks(state.submittedQuery, onBrowse)
+                }
             }
 
             else -> {
@@ -475,6 +473,7 @@ fun SearchScreen(
                             BestMatchCard(best) { selected = best }
                         }
                     }
+                    val footer = state.submittedQuery
                     items(results, key = { it.infoHash }) { result ->
                         val hash = result.infoHash.lowercase()
                         ResultCard(
@@ -498,49 +497,38 @@ fun SearchScreen(
                             },
                         )
                     }
+                    if (footer.isNotBlank()) {
+                        item(key = "other-sites") { SiteLinks(footer, onBrowse) }
+                    }
                 }
             }
         }
     }
 
-    selected?.let { result ->
+    if (twoPanes) {
+        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Box(Modifier.weight(1f).fillMaxHeight().padding(top = 16.dp)) {
+            // Only while it is still among the results on the left.
+            val shown = selected?.takeIf { chosen -> results.any { it.infoHash == chosen.infoHash } }
+            if (shown == null) {
+                EmptyState(
+                    icon = Icons.Rounded.Search,
+                    title = str(R.string.details),
+                    body = str(R.string.choose_a_result),
+                )
+            } else {
+                key(shown.infoHash) { details(shown) }
+            }
+        }
+    }
+    }
+
+    selected?.takeUnless { twoPanes }?.let { result ->
         ModalBottomSheet(
             onDismissRequest = { selected = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
-            ResultDetail(
-                result = result,
-                nowSeconds = nowSeconds,
-                onDownload = {
-                    viewModel.addDownload(result)
-                    selected = null
-                    onNotice(str(R.string.added, truncate(cleanText(result.name), 40)))
-                },
-                onStream = if (result.isWatchable) {
-                    {
-                        selected = null
-                        stream(result)
-                    }
-                } else {
-                    null
-                },
-                onChooseFiles = {
-                    onChooseFiles(result)
-                    selected = null
-                },
-                onCopy = {
-                    copyText(context, result.magnet)
-                    onNotice(str(R.string.magnet_copied))
-                },
-                onDebrid = { debridResult = result },
-                debridEnabled = debridEnabled,
-                onFollow = {
-                    onFollow(result)
-                    selected = null
-                },
-                deleteStreamed = deleteStreamed,
-                onDeleteStreamedChange = onDeleteStreamedChange,
-            )
+            details(result)
         }
     }
 
@@ -569,30 +557,105 @@ fun SearchScreen(
         )
     }
 
-    if (showFilter) {
-        AlertDialog(
-            onDismissRequest = { showFilter = false },
-            title = { Text(str(R.string.filter_results)) },
-            text = {
-                OutlinedTextField(
-                    value = state.textFilter,
-                    onValueChange = viewModel::setTextFilter,
-                    placeholder = { Text(str(R.string.words_in_the_title)) },
-                    singleLine = true,
+    if (showFilters) {
+        ModalBottomSheet(onDismissRequest = { showFilters = false }) {
+            FiltersSheet(viewModel, state) { showFilters = false }
+        }
+    }
+}
+
+/** Searches the sites that are browsed rather than searched by the app. */
+@Composable
+private fun SiteLinks(query: String, onBrowse: (BrowseSite, String) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        BrowseSite.entries.forEach { site ->
+            AssistChip(
+                onClick = { onBrowse(site, query) },
+                label = { Text(str(R.string.search_on, site.label)) },
+                trailingIcon = {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FiltersSheet(viewModel: SearchViewModel, state: SearchUiState, onDone: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(str(R.string.quality), style = MaterialTheme.typography.titleSmall)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            QualityFilter.entries.forEach { quality ->
+                FilterChip(
+                    selected = state.quality == quality,
+                    onClick = { viewModel.setQuality(quality) },
+                    label = { Text(quality.label) },
                 )
-            },
-            confirmButton = {
-                TextButton(onClick = { showFilter = false }) { Text(str(R.string.done)) }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.setTextFilter("")
-                        showFilter = false
-                    },
-                ) { Text(str(R.string.clear)) }
-            },
+            }
+        }
+        Text(str(R.string.sort_by), style = MaterialTheme.typography.titleSmall)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SORT_CYCLE.forEach { sort ->
+                FilterChip(
+                    selected = state.sort == sort,
+                    onClick = { viewModel.setSort(sort) },
+                    label = { Text(sortName(sort)) },
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = state.hideDead,
+                    role = Role.Switch,
+                    onValueChange = { viewModel.toggleHideDead() },
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(str(R.string.alive_only), modifier = Modifier.weight(1f))
+            Switch(checked = state.hideDead, onCheckedChange = null)
+        }
+        OutlinedTextField(
+            value = state.textFilter,
+            onValueChange = viewModel::setTextFilter,
+            label = { Text(str(R.string.words_in_the_title)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onDone) { Text(str(R.string.done)) }
+            TextButton(onClick = {
+                viewModel.setQuality(QualityFilter.ANY)
+                viewModel.setSort(null)
+                viewModel.setTextFilter("")
+                if (state.hideDead) viewModel.toggleHideDead()
+            }) { Text(str(R.string.clear_filters)) }
+        }
+        Spacer(Modifier.height(20.dp))
     }
 }
 
@@ -603,10 +666,12 @@ private fun SearchStatusRow(
     onOpenDownloads: () -> Unit,
 ) {
     val errors = state.perSource.count { it.value.error != null }
+    var showSources by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 4.dp),
+            .clickable { showSources = !showSources }
+            .padding(horizontal = 20.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -628,9 +693,11 @@ private fun SearchStatusRow(
             )
         }
         Spacer(Modifier.weight(1f))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(state.perSource.entries.toList(), key = { it.key.key }) { (id, status) ->
-                SourceStatusChip(id, status)
+        if (state.loading || showSources) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(state.perSource.entries.toList(), key = { it.key.key }) { (id, status) ->
+                    SourceStatusChip(id, status)
+                }
             }
         }
     }
@@ -691,7 +758,7 @@ private fun ResultCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SourceTag(result.source)
-                    val relative = formatRelative(result.added, nowSeconds)
+                    val relative = relativeTime(result.added, nowSeconds)
                     if (relative.isNotEmpty()) {
                         Text(
                             text = relative,
@@ -840,7 +907,7 @@ private fun ResultDetail(
         ) {
             SourceTag(result.source)
             Text(
-                text = formatRelative(result.added, nowSeconds),
+                text = relativeTime(result.added, nowSeconds),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -25,7 +25,11 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 
 - Parallel search across all 8 curated sources, streamed per-source into the UI
 - Category tabs: All, Games, Movies, TV, Anime
-- Sort cycle (size / seeders / source / added), alive-only filter, text filter
+- One Filters sheet: quality, sort (size / seeders / source / added), alive-only and words in the title
+- **Home screen**: continue watching, active downloads, episodes of followed series and recent additions
+- **Library poster grid** with watched progress (TMDB posters with your key, otherwise video frames), or a list
+- **Themes**: system, dark or light, optional pure black, and wallpaper colours on Android 12 and later
+- **Tablet and landscape layout**: tabs down the side; on wider screens search results and downloads show details beside the list
 - Result detail sheet with hash, magnet, size, health, copy, download
 - Magnet paste from the clipboard, and `magnet:` share/VIEW intents
 - **Local `.torrent` import** from a content URI (share/VIEW or the in-app file picker); imported torrent files are persisted and resume after restart
@@ -62,7 +66,7 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - **In-app update check + installer**: reads GitHub commits/release, shows a changelog, downloads the APK in-app, verifies SHA-256 and the signing certificate, then opens Android's installer
 - **Tracker editing**: one announce URL per line, replace + force reannounce; per-file Normal/High/Skip priorities persist across restart
 - **TorBox / Real-Debrid (optional, off by default)**: recommended provider, multi-file selection, cached-only, account/plan status, and expired-link re-resolve on retry
-- Settings: theme, concurrency, download/upload limits, seed ratio/time, Wi-Fi/charging rules, sequential download, keep seeding, download folder, SAF export folder, extra trackers, preferred player, debrid tokens
+- Settings: theme and colours, concurrency, download/upload limits, seed ratio/time, Wi-Fi/charging rules, sequential download, keep seeding, download folder, SAF export folder, extra trackers, preferred player, debrid tokens
 - **Stream or download**: film, TV and anime results offer both; Stream starts the torrent at once and opens the player while it downloads, showing peers, speed and how much is ready
 - **1337x and ext.to in an in-app browser**: not searched automatically. After a search, a button opens the site; you pass any check it has yourself, and a magnet link or torrent file you tap can be downloaded or streamed. Pages from other addresses are blocked until you allow them, and VPN only does not cover the browser
 - **Best match**: a search suggests one release, preferring the exact title, a healthy swarm and 1080p, and leaving out cinema recordings
@@ -162,7 +166,7 @@ A single-processor debug APK is about 37 MB; the universal one is about 54 MB. W
 │ :app  (Android)                                                  │
 │                                                                  │
 │  MainActivity ── share/VIEW intents ──┐                          │
-│  Compose UI (Search/Downloads/Library/Player/Settings)           │
+│  Compose UI (Home/Search/Downloads/Library/Player/Settings)      │
 │        │                              │                          │
 │        ▼                              ▼                          │
 │  ViewModels ───────────────────► DownloadRepository              │

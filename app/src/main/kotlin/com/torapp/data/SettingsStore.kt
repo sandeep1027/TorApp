@@ -19,6 +19,10 @@ enum class PlayerPreference { BUILT_IN, EXTERNAL }
 data class AppSettings(
     val downloadDir: String,
     val theme: ThemeMode = ThemeMode.DARK,
+    /** A black background for the dark theme, which OLED screens leave unlit. */
+    val pureBlack: Boolean = false,
+    /** Take the colours from the wallpaper, on Android 12 and later. */
+    val dynamicColor: Boolean = false,
     val maxDownloads: Int = 3,
     val keepSeeding: Boolean = false,
     val sequentialDownload: Boolean = true,
@@ -145,6 +149,8 @@ class SettingsStore(context: Context) {
             theme = runCatching {
                 ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.DARK.name) ?: ThemeMode.DARK.name)
             }.getOrDefault(ThemeMode.DARK),
+            pureBlack = prefs.getBoolean(KEY_PURE_BLACK, false),
+            dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, false),
             maxDownloads = prefs.getInt(KEY_MAX_DOWNLOADS, 3).coerceIn(0, 20),
             keepSeeding = prefs.getBoolean(KEY_KEEP_SEEDING, false),
             sequentialDownload = prefs.getBoolean(KEY_SEQUENTIAL, true),
@@ -203,6 +209,8 @@ class SettingsStore(context: Context) {
         prefs.edit()
             .putString(KEY_DOWNLOAD_DIR, settings.downloadDir)
             .putString(KEY_THEME, settings.theme.name)
+            .putBoolean(KEY_PURE_BLACK, settings.pureBlack)
+            .putBoolean(KEY_DYNAMIC_COLOR, settings.dynamicColor)
             .putInt(KEY_MAX_DOWNLOADS, settings.maxDownloads)
             .putBoolean(KEY_KEEP_SEEDING, settings.keepSeeding)
             .putBoolean(KEY_SEQUENTIAL, settings.sequentialDownload)
@@ -239,6 +247,8 @@ class SettingsStore(context: Context) {
     private companion object {
         const val KEY_DOWNLOAD_DIR = "download_dir"
         const val KEY_THEME = "theme"
+        const val KEY_PURE_BLACK = "pure_black"
+        const val KEY_DYNAMIC_COLOR = "dynamic_color"
         const val KEY_MAX_DOWNLOADS = "max_downloads"
         const val KEY_KEEP_SEEDING = "keep_seeding"
         const val KEY_SEQUENTIAL = "sequential_download"
