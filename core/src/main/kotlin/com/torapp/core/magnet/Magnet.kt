@@ -15,8 +15,33 @@ val DEFAULT_TRACKERS: List<String> = listOf(
     "http://tracker.opentrackr.org:1337/announce",
     "http://tracker.openbittorrent.com:80/announce",
     "http://tracker.dler.org:6969/announce",
-    "https://tracker.tamersunion.org:443/announce",
 )
+
+/**
+ * Whether reaching this address would make the torrent library use TLS. Its
+ * Android build is not thread safe there and can end the app (libtorrent4j
+ * issues 286 and 316), so such addresses are not given to it.
+ */
+fun needsTls(url: String): Boolean {
+    val address = url.trim()
+    return address.startsWith("https:", ignoreCase = true) ||
+        address.startsWith("wss:", ignoreCase = true)
+}
+
+/**
+ * [magnet] without the trackers and web seeds that need TLS. Everything else
+ * is kept byte for byte; peers are still found through the rest and the DHT.
+ */
+fun withoutTlsAddresses(magnet: String): String {
+    val text = magnet.trim()
+    if (!text.startsWith("magnet:?", ignoreCase = true)) return magnet
+    val kept = text.substringAfter('?').split('&').filterNot { part ->
+        val key = part.substringBefore('=').lowercase().substringBefore('.')
+        (key == "tr" || key == "ws" || key == "as" || key == "xs") &&
+            needsTls(percentDecode(part.substringAfter('=', "")))
+    }
+    return text.substringBefore('?') + "?" + kept.joinToString("&")
+}
 
 fun buildMagnet(
     infoHash: String,

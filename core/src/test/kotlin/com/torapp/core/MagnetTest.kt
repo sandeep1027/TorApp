@@ -1,5 +1,7 @@
 package com.torapp.core
 
+import com.torapp.core.magnet.withoutTlsAddresses
+import com.torapp.core.magnet.needsTls
 import com.torapp.core.magnet.DEFAULT_TRACKERS
 import com.torapp.core.magnet.buildMagnet
 import com.torapp.core.magnet.isInfoHash
@@ -71,5 +73,22 @@ class MagnetTest {
         assertTrue(merged.startsWith(primary))
         assertTrue(trackersOf(merged).contains("udp://two:2/announce"))
         assertEquals(1, trackersOf(merged).count { it == "udp://one:1/announce" })
+    }
+
+    @Test
+    fun addressesThatNeedTlsAreRemoved() {
+        val magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567" +
+            "&dn=https%3A%2F%2Fname&tr=udp%3A%2F%2Fa.example%3A1%2Fannounce" +
+            "&tr=https%3A%2F%2Fb.example%2Fannounce&tr=WSS%3A%2F%2Fc.example" +
+            "&tr.1=https://d.example/announce&ws=https%3A%2F%2Fe.example%2Ffile" +
+            "&tr=http%3A%2F%2Ff.example%2Fannounce"
+        assertEquals(
+            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567" +
+                "&dn=https%3A%2F%2Fname&tr=udp%3A%2F%2Fa.example%3A1%2Fannounce" +
+                "&tr=http%3A%2F%2Ff.example%2Fannounce",
+            withoutTlsAddresses(magnet),
+        )
+        assertEquals("not a magnet", withoutTlsAddresses("not a magnet"))
+        assertTrue(DEFAULT_TRACKERS.none(::needsTls))
     }
 }

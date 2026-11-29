@@ -1,5 +1,7 @@
 package com.torapp.engine
 
+import com.torapp.core.magnet.withoutTlsAddresses
+import com.torapp.core.magnet.needsTls
 import android.util.Log
 import com.torapp.core.net.ANY_INTERFACE
 import com.torapp.core.net.InterfaceSettings
@@ -106,7 +108,7 @@ class LibtorrentEngine : TorrentEngine {
         } else {
             torrent_flags_t()
         }
-        manager.download(magnet, dir, flags)
+        manager.download(withoutTlsAddresses(magnet), dir, flags)
     }
 
     override fun addTorrent(id: String, torrentFile: File, saveDir: String, sequential: Boolean) {
@@ -116,6 +118,7 @@ class LibtorrentEngine : TorrentEngine {
         val info = TorrentInfo(torrentFile)
         manager.download(info, dir)
         val handle = find(manager, id) ?: return
+        dropTlsAddresses(handle)
         if (sequential) {
             handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD, TorrentFlags.SEQUENTIAL_DOWNLOAD)
         }
@@ -388,10 +391,12 @@ class LibtorrentEngine : TorrentEngine {
             runCatching {
                 val entries = urls.asSequence()
                     .map { it.trim() }
-                    .filter { isTrackerUrl(it) }
+                    .filter { isTrackerUrl(it) && !needsTls(it) }
                     .distinct()
                     .map { AnnounceEntry(it) }
                     .toList()
+                // A list with nothing usable must not remove the working ones.
+                if (entries.isEmpty() && urls.isNotEmpty()) return@runCatching false
                 handle.replaceTrackers(entries)
                 handle.forceReannounce()
                 true
@@ -416,6 +421,19 @@ class LibtorrentEngine : TorrentEngine {
         priority == null || priority == Priority.DEFAULT -> FilePriority.NORMAL
         priority == Priority.IGNORE -> FilePriority.IGNORE
         else -> FilePriority.HIGH
+    }
+
+    /** A .torrent file brings its own addresses; remove those that need TLS. */
+    private fun dropTlsAddresses(handle: TorrentHandle) {
+        runCatching {
+            val trackers = handle.trackers()
+            if (trackers.any { needsTls(it.url()) }) {
+                handle.replaceTrackers(trackers.filterNot { needsTls(it.url()) })
+            }
+        }
+        runCatching {
+            handle.urlSeeds().filter(::needsTls).forEach(handle::removeUrlSeed)
+        }
     }
 
     private fun isTrackerUrl(url: String): Boolean =
