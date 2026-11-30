@@ -1,5 +1,7 @@
 package com.torapp
 
+import com.torapp.data.chosenDns
+import com.torapp.data.AppDns
 import java.io.File
 import com.torapp.engine.ResumeFiles
 import com.torapp.data.EngineLog
@@ -48,6 +50,16 @@ class AppContainer(context: Context) {
     val trackMemory = com.torapp.data.TrackMemory(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val fetcher = RetryingHttpFetcher(OkHttpHttpFetcher())
+
+    init {
+        AppDns.apply(settings.current.chosenDns, settings.current.dnsCustomUrl)
+        scope.launch {
+            settings.settings
+                .map { it.chosenDns to it.dnsCustomUrl }
+                .distinctUntilChanged()
+                .collect { (provider, address) -> AppDns.apply(provider, address) }
+        }
+    }
     val sourceRegistry = SourceRegistry(fetcher)
     val searchService = SearchService(sourceRegistry.sources)
     val engine: TorrentEngine = LibtorrentEngine(

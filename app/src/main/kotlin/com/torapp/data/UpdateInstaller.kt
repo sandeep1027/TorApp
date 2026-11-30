@@ -39,6 +39,7 @@ sealed interface UpdateInstallState {
 class UpdateInstaller(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client = OkHttpClient.Builder()
+        .dns(AppDns)
         .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
         .build()

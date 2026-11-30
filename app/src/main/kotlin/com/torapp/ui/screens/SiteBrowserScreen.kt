@@ -1,5 +1,14 @@
 package com.torapp.ui.screens
 
+import com.torapp.data.AppDns
+import com.torapp.core.net.ConnectProxy
+import androidx.webkit.WebViewFeature
+import androidx.webkit.ProxyController
+import androidx.webkit.ProxyConfig
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.layout.Spacer
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.os.Bundle
@@ -89,6 +98,8 @@ fun SiteBrowserScreen(
     var blocked by remember { mutableStateOf<String?>(null) }
     var picked by remember { mutableStateOf<BrowserPick?>(null) }
 
+    val relay = rememberDnsRelay()
+
     BackHandler {
         val web = view
         if (web != null && web.canGoBack()) web.goBack() else onClose()
@@ -131,6 +142,14 @@ fun SiteBrowserScreen(
             },
             modifier = Modifier.padding(horizontal = 16.dp),
         )
+        if (relay == DnsRelay.UNSUPPORTED) {
+            Text(
+                str(R.string.browser_dns_unsupported),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
         blocked?.let { address ->
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -151,92 +170,97 @@ fun SiteBrowserScreen(
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
 
-        AndroidView(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            factory = { context ->
-                WebView(context).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    // Web pages have no business with files on the device.
-                    settings.allowFileAccess = false
-                    settings.allowContentAccess = false
-                    settings.builtInZoomControls = true
-                    settings.displayZoomControls = false
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(
-                            web: WebView,
-                            request: WebResourceRequest,
-                        ): Boolean {
-                            val address = request.url.toString()
-                            if (request.url.scheme.equals("magnet", ignoreCase = true)) {
-                                val magnet = parseMagnet(address)
-                                if (magnet == null) {
-                                    onNotice(str(R.string.no_magnet_or_info_hash_found))
-                                } else {
-                                    picked = BrowserPick.Magnet(magnet)
+        // Nothing may be loaded before the lookups go where they should.
+        if (relay == DnsRelay.STARTING) {
+            Spacer(Modifier.weight(1f))
+        } else {
+            AndroidView(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                factory = { context ->
+                    WebView(context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        // Web pages have no business with files on the device.
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.builtInZoomControls = true
+                        settings.displayZoomControls = false
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                web: WebView,
+                                request: WebResourceRequest,
+                            ): Boolean {
+                                val address = request.url.toString()
+                                if (request.url.scheme.equals("magnet", ignoreCase = true)) {
+                                    val magnet = parseMagnet(address)
+                                    if (magnet == null) {
+                                        onNotice(str(R.string.no_magnet_or_info_hash_found))
+                                    } else {
+                                        picked = BrowserPick.Magnet(magnet)
+                                    }
+                                    return true
                                 }
+                                // Frames inside a page are the page's own business.
+                                if (!request.isForMainFrame) return false
+                                // Other apps are never opened from here.
+                                if (webHost(address) == null) return true
+                                if (isOnHosts(address, allowed.toSet()) || isTorrentFile(address)) {
+                                    blocked = null
+                                    return false
+                                }
+                                blocked = address
                                 return true
                             }
-                            // Frames inside a page are the page's own business.
-                            if (!request.isForMainFrame) return false
-                            // Other apps are never opened from here.
-                            if (webHost(address) == null) return true
-                            if (isOnHosts(address, allowed.toSet()) || isTorrentFile(address)) {
-                                blocked = null
-                                return false
+
+                            override fun onPageStarted(web: WebView, url: String, icon: Bitmap?) {
+                                loading = true
+                                webHost(url)?.let { host = it }
                             }
-                            blocked = address
-                            return true
-                        }
 
-                        override fun onPageStarted(web: WebView, url: String, icon: Bitmap?) {
-                            loading = true
-                            webHost(url)?.let { host = it }
-                        }
+                            override fun onPageFinished(web: WebView, url: String) {
+                                loading = false
+                            }
 
-                        override fun onPageFinished(web: WebView, url: String) {
+                            override fun doUpdateVisitedHistory(
+                                web: WebView,
+                                url: String,
+                                isReload: Boolean,
+                            ) {
+                                canGoBack = web.canGoBack()
+                            }
+                        }
+                        // Only torrent files are accepted; nothing else is saved.
+                        setDownloadListener { url, agent, disposition, mime, _ ->
                             loading = false
-                        }
-
-                        override fun doUpdateVisitedHistory(
-                            web: WebView,
-                            url: String,
-                            isReload: Boolean,
-                        ) {
-                            canGoBack = web.canGoBack()
-                        }
-                    }
-                    // Only torrent files are accepted; nothing else is saved.
-                    setDownloadListener { url, agent, disposition, mime, _ ->
-                        loading = false
-                        if (!isTorrentFile(url, mime.orEmpty(), disposition.orEmpty())) {
-                            onNotice(str(R.string.only_torrent_files))
-                            return@setDownloadListener
-                        }
-                        val cookies = CookieManager.getInstance().getCookie(url)
-                        scope.launch {
-                            val file = fetchTorrentFile(url, agent, cookies, disposition)
-                            if (file == null) {
-                                onNotice(str(R.string.could_not_read_torrent_file))
-                            } else {
-                                picked = BrowserPick.TorrentFile(file.first, file.second)
+                            if (!isTorrentFile(url, mime.orEmpty(), disposition.orEmpty())) {
+                                onNotice(str(R.string.only_torrent_files))
+                                return@setDownloadListener
+                            }
+                            val cookies = CookieManager.getInstance().getCookie(url)
+                            scope.launch {
+                                val file = fetchTorrentFile(url, agent, cookies, disposition)
+                                if (file == null) {
+                                    onNotice(str(R.string.could_not_read_torrent_file))
+                                } else {
+                                    picked = BrowserPick.TorrentFile(file.first, file.second)
+                                }
                             }
                         }
+                        if (saved.isEmpty || restoreState(saved) == null) {
+                            loadUrl(site.searchUrl(query))
+                        }
+                        view = this
                     }
-                    if (saved.isEmpty || restoreState(saved) == null) {
-                        loadUrl(site.searchUrl(query))
-                    }
-                    view = this
-                }
-            },
-            onRelease = { web ->
-                web.saveState(saved)
-                view = null
-                web.destroy()
-            },
-        )
+                },
+                onRelease = { web ->
+                    web.saveState(saved)
+                    view = null
+                    web.destroy()
+                },
+            )
+        }
     }
 
     picked?.let { pick ->
@@ -265,4 +289,41 @@ fun SiteBrowserScreen(
             },
         )
     }
+}
+
+private enum class DnsRelay { NOT_NEEDED, STARTING, READY, UNSUPPORTED }
+
+/**
+ * With a DNS service chosen, sends the browser through a relay on this device
+ * that looks names up with it, for as long as the browser is open.
+ */
+@Composable
+private fun rememberDnsRelay(): DnsRelay {
+    val context = LocalContext.current
+    var state by remember {
+        mutableStateOf(
+            when {
+                !AppDns.active -> DnsRelay.NOT_NEEDED
+                WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE) ->
+                    DnsRelay.STARTING
+                else -> DnsRelay.UNSUPPORTED
+            },
+        )
+    }
+    DisposableEffect(Unit) {
+        if (state != DnsRelay.STARTING) return@DisposableEffect onDispose {}
+        val executor = ContextCompat.getMainExecutor(context)
+        val proxy = runCatching { ConnectProxy(AppDns::lookup) }.getOrNull()
+        if (proxy == null) {
+            state = DnsRelay.UNSUPPORTED
+            return@DisposableEffect onDispose {}
+        }
+        val config = ProxyConfig.Builder().addProxyRule("127.0.0.1:${proxy.port}").build()
+        ProxyController.getInstance().setProxyOverride(config, executor) { state = DnsRelay.READY }
+        onDispose {
+            ProxyController.getInstance().clearProxyOverride(executor) {}
+            proxy.close()
+        }
+    }
+    return state
 }

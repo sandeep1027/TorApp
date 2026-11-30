@@ -1,5 +1,8 @@
 package com.torapp.ui
 
+import com.torapp.data.chosenDns
+import com.torapp.data.DnsProvider
+import com.torapp.data.AppDns
 import com.torapp.data.DownloadRecord
 import com.torapp.data.DownloadKind
 import com.torapp.R
@@ -367,6 +370,21 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
     fun setTheme(mode: ThemeMode) = store.update { it.copy(theme = mode) }
     fun setPureBlack(value: Boolean) = store.update { it.copy(pureBlack = value) }
     fun setDynamicColor(value: Boolean) = store.update { it.copy(dynamicColor = value) }
+    fun setDnsEnabled(value: Boolean) = store.update { it.copy(dnsEnabled = value) }
+    fun setDns(provider: DnsProvider) = store.update { it.copy(dnsProvider = provider) }
+    fun setDnsAddress(value: String) = store.update { it.copy(dnsCustomUrl = value.trim()) }
+
+    /** Look a well known name up with the present choice; true when it answers. */
+    fun testDns(onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            // Applied here too, in case the change has not reached it yet.
+            AppDns.apply(store.current.chosenDns, store.current.dnsCustomUrl)
+            val works = withContext(Dispatchers.IO) {
+                runCatching { AppDns.lookup("example.com").isNotEmpty() }.getOrDefault(false)
+            }
+            onResult(works)
+        }
+    }
     fun setMaxDownloads(value: Int) = store.update { it.copy(maxDownloads = value.coerceIn(0, 20)) }
     fun setKeepSeeding(value: Boolean) = store.update { it.copy(keepSeeding = value) }
     fun setSequential(value: Boolean) = store.update { it.copy(sequentialDownload = value) }

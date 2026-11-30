@@ -12,6 +12,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
 
+/** Where names are looked up for the app's own requests and its browser. */
+@Serializable
+enum class DnsProvider { CLOUDFLARE, GOOGLE, QUAD9, CUSTOM }
+
 @Serializable
 enum class PlayerPreference { BUILT_IN, EXTERNAL }
 
@@ -35,6 +39,11 @@ data class AppSettings(
     /** Move torrents and downloads only while a VPN is connected. */
     val vpnOnly: Boolean = false,
     val hideDead: Boolean = false,
+    /** Optional; while off, names are looked up by the system as usual. */
+    val dnsEnabled: Boolean = false,
+    val dnsProvider: DnsProvider = DnsProvider.CLOUDFLARE,
+    /** DNS over HTTPS address used when [dnsProvider] is CUSTOM. */
+    val dnsCustomUrl: String = "",
     val trackers: List<String> = emptyList(),
     val playerPreference: PlayerPreference = PlayerPreference.BUILT_IN,
     /** Empty means show the Android player chooser for completed files. */
@@ -80,6 +89,9 @@ data class AppSettings(
         tmdbKey = tmdbKey.ifBlank { current.tmdbKey },
     )
 }
+
+/** The DNS service to use, or null while that is switched off. */
+val AppSettings.chosenDns: DnsProvider? get() = dnsProvider.takeIf { dnsEnabled }
 
 class SettingsStore(context: Context) {
     private val appContext = context.applicationContext
@@ -162,6 +174,11 @@ class SettingsStore(context: Context) {
             chargingOnly = prefs.getBoolean(KEY_CHARGING_ONLY, false),
             vpnOnly = prefs.getBoolean(KEY_VPN_ONLY, false),
             hideDead = prefs.getBoolean(KEY_HIDE_DEAD, false),
+            dnsEnabled = prefs.getBoolean(KEY_DNS_ENABLED, false),
+            dnsProvider = runCatching {
+                DnsProvider.valueOf(prefs.getString(KEY_DNS, null) ?: DnsProvider.CLOUDFLARE.name)
+            }.getOrDefault(DnsProvider.CLOUDFLARE),
+            dnsCustomUrl = prefs.getString(KEY_DNS_URL, "").orEmpty(),
             trackers = prefs.getStringSet(KEY_TRACKERS, emptySet())
                 ?.filter { it.isNotBlank() }
                 ?.sorted()
@@ -222,6 +239,9 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_CHARGING_ONLY, settings.chargingOnly)
             .putBoolean(KEY_VPN_ONLY, settings.vpnOnly)
             .putBoolean(KEY_HIDE_DEAD, settings.hideDead)
+            .putBoolean(KEY_DNS_ENABLED, settings.dnsEnabled)
+            .putString(KEY_DNS, settings.dnsProvider.name)
+            .putString(KEY_DNS_URL, settings.dnsCustomUrl)
             .putStringSet(KEY_TRACKERS, settings.trackers.toSet())
             .putString(KEY_PLAYER, settings.playerPreference.name)
             .putString(KEY_EXTERNAL_PLAYER, settings.externalPlayerPackage)
@@ -261,6 +281,9 @@ class SettingsStore(context: Context) {
         const val KEY_VPN_ONLY = "vpn_only"
         const val KEY_HIDE_DEAD = "hide_dead"
         const val KEY_TRACKERS = "extra_trackers"
+        const val KEY_DNS_ENABLED = "dns_enabled"
+        const val KEY_DNS = "dns_provider"
+        const val KEY_DNS_URL = "dns_custom_url"
         const val KEY_DISCLAIMER = "disclaimer_accepted"
         const val KEY_DISMISSED_UPDATE = "dismissed_update"
         const val KEY_PLAYER = "player_preference"

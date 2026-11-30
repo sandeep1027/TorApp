@@ -1,5 +1,9 @@
 package com.torapp.ui.screens
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import com.torapp.data.dnsAddress
+import com.torapp.data.DnsProvider
 import android.os.Build
 import com.torapp.R
 import com.torapp.i18n.str
@@ -212,6 +216,7 @@ fun SettingsScreen(
         str(R.string.wi_fi_only).takeIf { settings.wifiOnly },
         str(R.string.charging_only).takeIf { settings.chargingOnly },
         str(R.string.vpn_only).takeIf { settings.vpnOnly },
+        "DNS: ${settings.dnsProvider.label()}".takeIf { settings.dnsEnabled },
     ).joinToString(" · ").ifEmpty { str(R.string.no_transfer_limits) }
     val servicesSummary = listOfNotNull(
         "Debrid".takeIf { settings.debridEnabled },
@@ -473,6 +478,65 @@ fun SettingsScreen(
                     checked = settings.hideDead,
                     onChange = viewModel::setHideDead,
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SettingSwitch(
+                    title = str(R.string.encrypted_dns),
+                    subtitle = str(R.string.dns_explained),
+                    checked = settings.dnsEnabled,
+                    onChange = viewModel::setDnsEnabled,
+                )
+                if (settings.dnsEnabled) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        DnsProvider.entries.forEach { provider ->
+                            FilterChip(
+                                selected = settings.dnsProvider == provider,
+                                onClick = { viewModel.setDns(provider) },
+                                label = { Text(provider.label()) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ),
+                            )
+                        }
+                    }
+                    if (settings.dnsProvider == DnsProvider.CUSTOM) {
+                        var address by remember(settings.dnsCustomUrl) {
+                            mutableStateOf(settings.dnsCustomUrl)
+                        }
+                        OutlinedTextField(
+                            value = address,
+                            onValueChange = { address = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(str(R.string.dns_address)) },
+                            placeholder = { Text("https://dns.example/dns-query") },
+                            singleLine = true,
+                        )
+                        // Until a usable address is saved, the system's servers are used.
+                        if (dnsAddress(settings.dnsCustomUrl) == null) {
+                            Text(
+                                text = str(R.string.dns_invalid),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        Button(onClick = {
+                            if (dnsAddress(address) == null) {
+                                onNotice(str(R.string.dns_invalid))
+                            } else {
+                                viewModel.setDnsAddress(address)
+                                onNotice(str(R.string.dns_saved))
+                            }
+                        }) { Text(str(R.string.save)) }
+                    }
+                    TextButton(onClick = {
+                        viewModel.testDns { works ->
+                            onNotice(str(if (works) R.string.dns_works else R.string.dns_failed))
+                        }
+                    }) { Text(str(R.string.dns_test)) }
+                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 GroupHeading(str(R.string.extra_trackers))
                 Text(
@@ -1078,6 +1142,13 @@ private val SUBTITLE_LANGUAGES get() = listOf(
     "ko" to str(R.string.korean),
     "zh" to str(R.string.chinese),
 )
+
+private fun DnsProvider.label(): String = when (this) {
+    DnsProvider.CLOUDFLARE -> "Cloudflare"
+    DnsProvider.GOOGLE -> "Google"
+    DnsProvider.QUAD9 -> "Quad9"
+    DnsProvider.CUSTOM -> str(R.string.dns_custom)
+}
 
 private fun ThemeMode.label(): String = when (this) {
     ThemeMode.SYSTEM -> str(R.string.system)

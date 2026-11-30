@@ -671,4 +671,14 @@
     <string name="not_enough_space_body">Il faut %1$s, mais seuls %2$s resteront libres après les autres téléchargements.</string>
     <string name="continue_anyway">Continuer quand même</string>
     <string name="low_space_notice">Espace faible : %1$s demande encore %2$s, %3$s libres</string>
+    <string name="dns_explained">Peut ouvrir des sites bloqués par DNS. Couvre recherches et navigateur, pas le trafic torrent. Le service voit les noms.</string>
+    <string name="dns_custom">Personnalisé</string>
+    <string name="dns_address">Adresse DNS sur HTTPS</string>
+    <string name="dns_invalid">Saisissez une adresse commençant par https://</string>
+    <string name="dns_saved">Adresse DNS enregistrée</string>
+    <string name="dns_test">Tester le DNS</string>
+    <string name="dns_works">Le DNS fonctionne</string>
+    <string name="dns_failed">La résolution DNS a échoué. Les recherches ne fonctionneront pas tant qu’il ne répond pas.</string>
+    <string name="browser_dns_unsupported">Le navigateur de cet appareil ne peut pas utiliser votre réglage DNS.</string>
+    <string name="encrypted_dns">DNS chiffré (facultatif)</string>
 </resources>

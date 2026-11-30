@@ -104,6 +104,7 @@ class DownloadRepository(
     private var policyJob: Job? = null
     private var schedulerJob: Job? = null
     private val directClient = OkHttpClient.Builder()
+        .dns(AppDns)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -1435,7 +1436,7 @@ class DownloadRepository(
             val client = if (settings.current.vpnOnly) {
                 // Tied to the VPN, so a drop cannot move it to another network.
                 val vpn = vpnNetwork(context) ?: throw IOException(TransferPolicy.WAITING_VPN)
-                directClient.newBuilder()
+                val onVpn = directClient.newBuilder()
                     .socketFactory(vpn.socketFactory)
                     .dns(
                         object : Dns {
@@ -1444,6 +1445,8 @@ class DownloadRepository(
                         },
                     )
                     .build()
+                // A chosen DNS service is asked through the VPN as well.
+                AppDns.through(onVpn)?.let { onVpn.newBuilder().dns(it).build() } ?: onVpn
             } else {
                 directClient
             }

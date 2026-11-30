@@ -1,5 +1,6 @@
 package com.torapp.ui.components
 
+import com.torapp.data.AppDns
 import com.torapp.R
 import com.torapp.i18n.str
 import android.content.Context
@@ -52,6 +53,7 @@ const val TMDB_NOTICE = "This product uses the TMDB API but is not endorsed or c
 private const val IMAGE_HOST = "https://image.tmdb.org/"
 private val posters = LruCache<String, ImageBitmap>(60)
 private val client = OkHttpClient.Builder()
+    .dns(AppDns)
     .connectTimeout(15, TimeUnit.SECONDS)
     .readTimeout(30, TimeUnit.SECONDS)
     .build()

@@ -34,6 +34,7 @@ On tablets and wider screens, details sit beside the list:
 - **Saved searches**, one tap away on Home and Search.
 - 1337x and ext.to open in an in-app browser, where you pass any check yourself and pick a magnet link or torrent file.
 - Add a magnet link from the clipboard, or open a `.torrent` file.
+- **Encrypted DNS** (optional, off by default): Cloudflare, Google, Quad9 or your own DNS over HTTPS address, which can open sites blocked by DNS.
 
 ### Stream and download
 - **Stream** films and series while they download, or **download** them for later.
@@ -108,6 +109,7 @@ This product uses the TMDB API but is not endorsed or certified by TMDB.
 - TorPlayer does not host, upload or index any content. It queries public indexes and joins the BitTorrent network directly from your device.
 - **Downloading or sharing copyrighted material may be illegal where you live. You are responsible for what you download and share.**
 - The sites you search see your requests, and other peers see your torrent traffic and IP address. VPN only covers torrents and direct downloads, not searches, posters, account calls or the in-app browser.
+- With encrypted DNS on, the service you choose sees the site names looked up. It covers the app's web requests and browser, not torrent peers or trackers.
 - Streaming uses a server that only your device can reach. "Play on another device" shares one item on your local network behind a random code, until you stop it.
 - The last crash report and the engine log stay on the device, with links, paths and keys removed. Nothing is sent unless you share it.
 - TorPlayer is distributed as an APK and is not on Google Play.

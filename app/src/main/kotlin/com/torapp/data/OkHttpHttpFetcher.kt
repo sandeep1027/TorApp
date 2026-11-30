@@ -69,6 +69,7 @@ class OkHttpHttpFetcher(
 
     companion object {
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .dns(AppDns)
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .callTimeout(35, TimeUnit.SECONDS)

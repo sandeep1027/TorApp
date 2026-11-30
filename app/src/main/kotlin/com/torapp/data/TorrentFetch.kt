@@ -11,6 +11,7 @@ import okhttp3.Request
 private const val MAX_TORRENT_BYTES = 5 * 1024 * 1024
 
 private val client = OkHttpClient.Builder()
+    .dns(AppDns)
     .connectTimeout(20, TimeUnit.SECONDS)
     .callTimeout(60, TimeUnit.SECONDS)
     .build()

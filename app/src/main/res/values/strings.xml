@@ -672,4 +672,14 @@
     <string name="not_enough_space_body">This needs %1$s, but only %2$s is free once other downloads finish.</string>
     <string name="continue_anyway">Continue anyway</string>
     <string name="low_space_notice">Low storage: %1$s still needs %2$s, with %3$s free</string>
+    <string name="dns_explained">Can open sites blocked by DNS. Covers searches and the in-app browser, not torrent traffic. The service sees the site names.</string>
+    <string name="dns_custom">Custom</string>
+    <string name="dns_address">DNS over HTTPS address</string>
+    <string name="dns_invalid">Enter an address that starts with https://</string>
+    <string name="dns_saved">DNS address saved</string>
+    <string name="dns_test">Test DNS</string>
+    <string name="dns_works">DNS is working</string>
+    <string name="dns_failed">DNS lookup failed. Searches will not work until it does.</string>
+    <string name="browser_dns_unsupported">This device’s browser cannot use your DNS setting.</string>
+    <string name="encrypted_dns">Encrypted DNS (optional)</string>
 </resources>
