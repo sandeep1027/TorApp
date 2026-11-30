@@ -1,5 +1,6 @@
 package com.torapp.ui.screens
 
+import com.torapp.ui.components.searchFieldColors
 import com.torapp.data.SpaceWarning
 import com.torapp.data.SavedList
 import androidx.compose.material.icons.rounded.StarBorder
@@ -351,6 +352,7 @@ fun SearchScreen(
                 },
                 singleLine = true,
                 shape = MaterialTheme.shapes.extraLarge,
+                colors = searchFieldColors(),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(
                     onSearch = {

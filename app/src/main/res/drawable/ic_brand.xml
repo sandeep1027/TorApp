@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher logo with its own rounded background, for use inside the app. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <path
+        android:fillColor="#3A2A60"
+        android:pathData="M18,0H54A18,18 0,0 1,72 18V54A18,18 0,0 1,54 72H18A18,18 0,0 1,0 54V18A18,18 0,0 1,18 0Z" />
+    <group
+        android:translateX="-18"
+        android:translateY="-18">
+        <path
+            android:fillColor="#5FD0C5"
+            android:pathData="M38,29H70A6,6 0,0 1,70 41H38A6,6 0,0 1,38 29Z" />
+        <path
+            android:fillColor="#A78BFA"
+            android:pathData="M47,49L72,64L47,79Z"
+            android:strokeColor="#A78BFA"
+            android:strokeLineJoin="round"
+            android:strokeWidth="5" />
+    </group>
+</vector>

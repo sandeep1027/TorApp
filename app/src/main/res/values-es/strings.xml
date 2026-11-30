@@ -629,7 +629,6 @@
     <string name="search_on">Buscar en %1$s</string>
     <string name="size_of">%1$s de %2$s</string>
     <string name="home">Inicio</string>
-    <string name="home_subtitle">Continúa donde lo dejaste</string>
     <string name="active_downloads">Descargas activas</string>
     <string name="see_all">Ver todo</string>
     <string name="new_episodes">Nuevos episodios</string>

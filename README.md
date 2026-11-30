@@ -33,6 +33,7 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - Backups include favourites and saved searches
 - **Favourites** in the Library, and **saved searches** one tap away on Home and Search
 - One Filters sheet: quality, sort (size / seeders / source / added), alive-only and words in the title
+- **A look drawn from the logo**: violet, teal and deep purple, with the logo's bar marking headings
 - **Home screen**: continue watching, active downloads, episodes of followed series and recent additions
 - **Library poster grid** with watched progress (TMDB posters with your key, otherwise video frames), or a list
 - **Themes**: system, dark or light, optional pure black, and wallpaper colours on Android 12 and later

@@ -1,5 +1,7 @@
 package com.torapp.ui.screens
 
+import com.torapp.ui.components.searchFieldColors
+import com.torapp.ui.components.SectionHeading
 import com.torapp.ui.components.SelectionBar
 import com.torapp.data.SavedList
 import androidx.core.content.FileProvider
@@ -334,6 +336,7 @@ fun LibraryScreen(
                                 },
                                 singleLine = true,
                                 shape = MaterialTheme.shapes.extraLarge,
+                                colors = searchFieldColors(),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Row(
@@ -797,7 +800,7 @@ internal fun ContinueRow(
     onContinue: (String, String, Boolean) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(str(R.string.continue_watching), style = MaterialTheme.typography.titleMedium)
+        SectionHeading(str(R.string.continue_watching))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(entries, key = { "${it.id}|${it.path}" }) { entry ->
                 // Streamed while the item is still in the queue and unfinished.
@@ -820,6 +823,7 @@ internal fun ContinueRow(
                     LinearProgressIndicator(
                         progress = { entry.fraction },
                         modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.secondary,
                     )
                     Text(
                         cleanText(File(entry.path).nameWithoutExtension),
@@ -935,6 +939,7 @@ private fun PosterTile(
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.secondary,
                 )
             }
         }

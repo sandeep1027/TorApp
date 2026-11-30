@@ -572,7 +572,7 @@ private fun DownloadCard(
 ) {
     var menu by remember { mutableStateOf(false) }
     val statusColor = when (record.status) {
-        DownloadStatus.DOWNLOADING -> MaterialTheme.colorScheme.primary
+        DownloadStatus.DOWNLOADING -> MaterialTheme.colorScheme.secondary
         DownloadStatus.QUEUED -> MaterialTheme.colorScheme.tertiary
         DownloadStatus.PAUSED -> MaterialTheme.colorScheme.onSurfaceVariant
         DownloadStatus.FAILED -> Bad

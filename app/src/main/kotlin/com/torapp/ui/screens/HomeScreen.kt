@@ -1,5 +1,9 @@
 package com.torapp.ui.screens
 
+import com.torapp.ui.components.SectionHeading
+import com.torapp.ui.components.BrandTitle
+import com.torapp.data.ResumeEntry
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AssistChip
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.foundation.layout.size
@@ -51,7 +55,6 @@ import com.torapp.data.ShowLookup
 import com.torapp.data.resolveMediaFiles
 import com.torapp.i18n.str
 import com.torapp.ui.components.EmptyState
-import com.torapp.ui.components.PageHeader
 import com.torapp.ui.components.Poster
 import com.torapp.ui.components.VideoThumbnail
 import com.torapp.ui.components.focusOutline
@@ -128,7 +131,9 @@ fun HomeScreen(
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { PageHeader(title = "TorPlayer", subtitle = str(R.string.home_subtitle)) }
+        item {
+            BrandTitle(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp))
+        }
         item {
             HomeCard(onClick = onSearch) {
                 Row(
@@ -163,9 +168,17 @@ fun HomeScreen(
         }
         if (inProgress.isNotEmpty()) {
             item {
-                Column(Modifier.padding(horizontal = 20.dp)) {
-                    ContinueRow(inProgress, history, downloads, onContinue)
-                }
+                SectionHeading(
+                    str(R.string.continue_watching),
+                    Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+            }
+            items(inProgress.take(ROWS_SHOWN), key = { "c-${it.id}|${it.path}" }) { entry ->
+                // Streamed while the item is still in the queue and unfinished.
+                val streaming = downloads.any {
+                    it.id == entry.id && it.status != DownloadStatus.SEEDING
+                } || history.none { it.id == entry.id }
+                ContinueCard(entry) { onContinue(entry.id, entry.path, streaming) }
             }
         }
         if (active.isNotEmpty()) {
@@ -255,8 +268,45 @@ private fun SectionTitle(title: String, onAll: () -> Unit) {
             .padding(start = 20.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        SectionHeading(title, Modifier.weight(1f))
         TextButton(onClick = onAll) { Text(str(R.string.see_all)) }
+    }
+}
+
+@Composable
+private fun ContinueCard(entry: ResumeEntry, onClick: () -> Unit) {
+    HomeCard(onClick) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            VideoThumbnail(
+                File(entry.path),
+                Modifier
+                    .size(width = 84.dp, height = 52.dp)
+                    .clip(RoundedCornerShape(10.dp)),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    cleanText(File(entry.path).nameWithoutExtension),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                LinearProgressIndicator(
+                    progress = { entry.fraction },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
+            Icon(
+                Icons.Rounded.PlayArrow,
+                contentDescription = str(R.string.play),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp),
+            )
+        }
     }
 }
 
@@ -276,6 +326,7 @@ private fun ActiveRow(record: DownloadRecord, onClick: () -> Unit) {
             LinearProgressIndicator(
                 progress = { record.progress / 100f },
                 modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.secondary,
             )
             Text(
                 listOf(

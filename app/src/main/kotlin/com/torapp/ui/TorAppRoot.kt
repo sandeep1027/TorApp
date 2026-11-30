@@ -1,5 +1,6 @@
 package com.torapp.ui
 
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarDuration
 import com.torapp.ui.components.isWideScreen
@@ -373,16 +374,16 @@ fun TorAppRoot(
             bottomBar = {
                 if (showBottomBar && !sideRail) {
                     NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
                     ) {
                         TABS.forEach { tab ->
                             NavigationBarItem(
                                 selected = route == tab.route,
                                 onClick = { openTab(tab.route, true) },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedIconColor = MaterialTheme.colorScheme.onSecondary,
+                                    selectedTextColor = MaterialTheme.colorScheme.secondary,
+                                    indicatorColor = MaterialTheme.colorScheme.secondary,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 ),
@@ -414,13 +415,20 @@ fun TorAppRoot(
             Row(modifier = Modifier.padding(padding)) {
             if (sideRail && showBottomBar) {
                 NavigationRail(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
                     // The scaffold has already kept clear of the system bars.
                     windowInsets = WindowInsets(0),
                 ) {
                     Spacer(Modifier.weight(1f))
                     TABS.forEach { tab ->
                         NavigationRailItem(
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onSecondary,
+                                selectedTextColor = MaterialTheme.colorScheme.secondary,
+                                indicatorColor = MaterialTheme.colorScheme.secondary,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
                             selected = route == tab.route,
                             onClick = { openTab(tab.route, true) },
                             modifier = Modifier.focusOutline(RoundedCornerShape(16.dp)),
