@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <files-path name="updates" path="updates/" />
+    <!-- Finished videos, shared from the library. -->
+    <files-path name="downloads" path="downloads/" />
+    <external-files-path name="app_downloads" path="." />
+    <external-path name="storage" path="." />
 </paths>

@@ -1,5 +1,8 @@
 package com.torapp.ui.screens
 
+import androidx.compose.material3.AssistChip
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -75,7 +78,10 @@ fun HomeScreen(
     onPlay: (String) -> Unit,
     /** (item id, file path, whether the item is still downloading) */
     onContinue: (String, String, Boolean) -> Unit,
+    onSavedSearch: (String) -> Unit,
 ) {
+    val saved by container.savedSearches.items.collectAsStateWithLifecycle()
+    val liked by container.favourites.items.collectAsStateWithLifecycle()
     val downloads by container.repository.downloads.collectAsStateWithLifecycle()
     val history by container.repository.history.collectAsStateWithLifecycle()
     val resumeEntries by container.resume.entries.collectAsStateWithLifecycle()
@@ -98,6 +104,7 @@ fun HomeScreen(
     val followed = remember(rules) {
         rules.filter { it.seriesKey.isNotBlank() && it.enabled }.map { it.name }.sorted()
     }
+    val favourites = remember(history, liked) { history.filter { it.id in liked } }
     var episodes by remember { mutableStateOf(emptyList<Upcoming>()) }
     LaunchedEffect(followed, settings.tmdbKey) {
         episodes = if (followed.isEmpty() || settings.tmdbKey.isBlank()) {
@@ -138,6 +145,22 @@ fun HomeScreen(
                 }
             }
         }
+        if (saved.isNotEmpty()) {
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(saved, key = { it }) { query ->
+                        AssistChip(
+                            onClick = { onSavedSearch(query) },
+                            label = { Text(query, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { Icon(Icons.Rounded.Star, null, Modifier.size(18.dp)) },
+                        )
+                    }
+                }
+            }
+        }
         if (inProgress.isNotEmpty()) {
             item {
                 Column(Modifier.padding(horizontal = 20.dp)) {
@@ -171,6 +194,17 @@ fun HomeScreen(
                 }
             }
         }
+        if (favourites.isNotEmpty()) {
+            item { SectionTitle(str(R.string.favourites), onLibrary) }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(favourites, key = { it.id }) { record -> RecentTile(record, onPlay) }
+                }
+            }
+        }
         if (recent.isNotEmpty()) {
             item { SectionTitle(str(R.string.recently_added), onLibrary) }
             item {
@@ -182,7 +216,9 @@ fun HomeScreen(
                 }
             }
         }
-        if (inProgress.isEmpty() && active.isEmpty() && recent.isEmpty() && episodes.isEmpty()) {
+        if (inProgress.isEmpty() && active.isEmpty() && recent.isEmpty() && episodes.isEmpty() &&
+            saved.isEmpty()
+        ) {
             item {
                 EmptyState(
                     icon = Icons.Rounded.Home,

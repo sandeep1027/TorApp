@@ -25,6 +25,10 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 
 - Parallel search across all 8 curated sources, streamed per-source into the UI
 - Category tabs: All, Games, Movies, TV, Anime
+- **Lock-screen, headset and car controls** for playback
+- **Swipe** a download right to pause or resume, left to remove, with Undo
+- **Multi-select** in Downloads and Library: press and hold, then pause, remove, favourite or share
+- **Favourites** in the Library, and **saved searches** one tap away on Home and Search
 - One Filters sheet: quality, sort (size / seeders / source / added), alive-only and words in the title
 - **Home screen**: continue watching, active downloads, episodes of followed series and recent additions
 - **Library poster grid** with watched progress (TMDB posters with your key, otherwise video frames), or a list

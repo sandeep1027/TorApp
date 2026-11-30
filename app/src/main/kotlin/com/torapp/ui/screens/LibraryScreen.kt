@@ -1,5 +1,13 @@
 package com.torapp.ui.screens
 
+import com.torapp.ui.components.SelectionBar
+import com.torapp.data.SavedList
+import androidx.core.content.FileProvider
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.activity.compose.BackHandler
 import com.torapp.ui.components.isWideScreen
 import com.torapp.ui.components.relativeTime
 import androidx.compose.ui.platform.LocalConfiguration
@@ -122,8 +130,14 @@ fun LibraryScreen(
     onShare: (String) -> Unit,
     /** (item id, file path, whether the item is still downloading) */
     onContinue: (String, String, Boolean) -> Unit,
+    /** Ids of the items marked as favourites. */
+    favourites: SavedList,
     focusId: String? = null,
 ) {
+    val liked by favourites.items.collectAsStateWithLifecycle()
+    var onlyLiked by rememberSaveable { mutableStateOf(false) }
+    var picked by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var removingPicked by remember { mutableStateOf(false) }
     val history by viewModel.history.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val resumeEntries by resume.entries.collectAsStateWithLifecycle()
@@ -148,8 +162,11 @@ fun LibraryScreen(
             )
         }
     }
-    val shown = remember(history, query, sort) {
-        val matching = history.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    val showLiked = onlyLiked && history.any { it.id in liked }
+    val shown = remember(history, query, sort, showLiked, liked) {
+        val matching = history.filter {
+            it.name.contains(query.trim(), ignoreCase = true) && (!showLiked || it.id in liked)
+        }
         when (sort) {
             LibrarySort.NEWEST -> matching.sortedByDescending { it.completedAt }
             LibrarySort.NAME -> matching.sortedBy { it.name.lowercase() }
@@ -163,14 +180,14 @@ fun LibraryScreen(
                 File(entry.path).isFile
         }.take(10)
     }
-    val showContinue = inProgress.isNotEmpty() && query.isBlank()
-    val shows = if (byShow) {
+    val showContinue = inProgress.isNotEmpty() && query.isBlank() && !showLiked
+    val shows = if (byShow && !showLiked) {
         grouped.first.filter { it.title.contains(query.trim(), ignoreCase = true) }
     } else {
         emptyList()
     }
     // In the shows view, items made only of episodes appear under their show.
-    val listed = if (byShow) {
+    val listed = if (byShow && !showLiked) {
         val episodeIds = grouped.first.flatMap { show -> show.episodes.map { it.file.itemId } }
         val otherIds = grouped.second.map { it.itemId }.toSet()
         shown.filterNot { it.id in episodeIds && it.id !in otherIds }
@@ -193,6 +210,14 @@ fun LibraryScreen(
         val row = if (grid) target / columns else target
         if (target >= 0) listState.animateScrollToItem(row + if (showContinue) 2 else 1)
     }
+
+    // Anything that has gone since it was ticked no longer counts.
+    val chosen = history.filter { it.id in picked }
+    val selecting = chosen.isNotEmpty()
+    fun toggle(id: String) {
+        picked = if (id in picked) picked - id else picked + id
+    }
+    BackHandler(enabled = selecting) { picked = emptyList() }
 
     val card: @Composable (HistoryRecord) -> Unit = { record ->
         LibraryCard(
@@ -222,6 +247,11 @@ fun LibraryScreen(
                 deleteFiles = false
             },
             grid = grid,
+            favourite = record.id in liked,
+            onFavourite = { favourites.toggle(record.id) },
+            selecting = selecting,
+            picked = record.id in picked,
+            onSelect = { toggle(record.id) },
             progress = if (grid) {
                 remember(record, watched, resumeEntries) {
                     watchedShare(record, watched, resumeEntries)
@@ -233,10 +263,46 @@ fun LibraryScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        PageHeader(
-            title = str(R.string.library),
-            subtitle = if (history.isEmpty()) str(R.string.finished_downloads_live_here) else str(R.string.finished_count, history.size),
-        )
+        if (selecting) {
+            SelectionBar(
+                count = chosen.size,
+                onClose = { picked = emptyList() },
+                onSelectAll = { picked = listed.map { it.id } },
+            ) {
+                val allLiked = chosen.all { it.id in liked }
+                IconButton(onClick = {
+                    chosen.forEach { favourites.set(it.id, !allLiked) }
+                    picked = emptyList()
+                }) {
+                    Icon(
+                        if (allLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = str(
+                            if (allLiked) {
+                                R.string.remove_from_favourites
+                            } else {
+                                R.string.add_to_favourites
+                            },
+                        ),
+                    )
+                }
+                IconButton(onClick = {
+                    if (shareFiles(context, chosen.flatMap(::resolveMediaFiles))) {
+                        picked = emptyList()
+                    } else {
+                        onNotice(str(R.string.cannot_share_files))
+                    }
+                }) { Icon(Icons.Rounded.Share, contentDescription = str(R.string.share_files)) }
+                IconButton(onClick = {
+                    deleteFiles = false
+                    removingPicked = true
+                }) { Icon(Icons.Rounded.Delete, contentDescription = str(R.string.remove)) }
+            }
+        } else {
+            PageHeader(
+                title = str(R.string.library),
+                subtitle = if (history.isEmpty()) str(R.string.finished_downloads_live_here) else str(R.string.finished_count, history.size),
+            )
+        }
 
         if (history.isEmpty() && !showContinue) {
             EmptyState(
@@ -287,6 +353,13 @@ fun LibraryScreen(
                                     onClick = { byShow = !byShow },
                                     label = { Text(str(R.string.by_show)) },
                                 )
+                                if (history.any { it.id in liked }) {
+                                    FilterChip(
+                                        selected = onlyLiked,
+                                        onClick = { onlyLiked = !onlyLiked },
+                                        label = { Text(str(R.string.favourites)) },
+                                    )
+                                }
                                 LibrarySort.entries.forEach { option ->
                                     FilterChip(
                                         selected = sort == option,
@@ -338,6 +411,38 @@ fun LibraryScreen(
         }
     }
 
+    if (removingPicked && selecting) {
+        AlertDialog(
+            onDismissRequest = { removingPicked = false },
+            title = { Text(str(R.string.remove_count, chosen.size)) },
+            text = {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { deleteFiles = !deleteFiles },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = deleteFiles, onCheckedChange = { deleteFiles = it })
+                    Text(str(R.string.delete_files_from_disk))
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    chosen.forEach {
+                        favourites.set(it.id, false)
+                        viewModel.removeHistory(it.id, deleteFiles)
+                    }
+                    picked = emptyList()
+                    removingPicked = false
+                    onNotice(str(R.string.removed_from_library))
+                }) { Text(str(R.string.remove)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { removingPicked = false }) { Text(str(R.string.cancel)) }
+            },
+        )
+    }
+
     pendingDelete?.let { record ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
@@ -379,6 +484,7 @@ fun LibraryScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryCard(
     record: HistoryRecord,
@@ -398,13 +504,21 @@ private fun LibraryCard(
     grid: Boolean,
     /** Share of this item already watched, 0..1. */
     progress: Float,
+    favourite: Boolean,
+    onFavourite: () -> Unit,
+    /** Tapping ticks the item instead of playing it. */
+    selecting: Boolean,
+    picked: Boolean,
+    onSelect: () -> Unit,
 ) {
     val media = remember(record) { resolveMediaFiles(record) }
     val info = rememberMediaInfo(record.name)
     var about by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val overflow: @Composable () -> Unit = {
-        Box {
+        if (selecting) {
+            Checkbox(checked = picked, onCheckedChange = { onSelect() })
+        } else Box {
             IconButton(onClick = { menu = true }) {
                 Icon(Icons.Rounded.MoreVert, contentDescription = str(R.string.more))
             }
@@ -428,6 +542,37 @@ private fun LibraryCard(
                         },
                     )
                 }
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            str(
+                                if (favourite) {
+                                    R.string.remove_from_favourites
+                                } else {
+                                    R.string.add_to_favourites
+                                },
+                            ),
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            if (favourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            null,
+                        )
+                    },
+                    onClick = {
+                        menu = false
+                        onFavourite()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(str(R.string.select)) },
+                    leadingIcon = { Icon(Icons.Rounded.CheckCircle, null) },
+                    onClick = {
+                        menu = false
+                        onSelect()
+                    },
+                )
                 DropdownMenuItem(
                     text = { Text(str(R.string.stream_to_player)) },
                     leadingIcon = { Icon(Icons.Rounded.PlayCircle, null) },
@@ -512,14 +657,32 @@ private fun LibraryCard(
         }
     }
     if (grid) {
-        PosterTile(record, media, info?.posterUrl, progress, highlight, onPlay, overflow)
+        PosterTile(
+            record = record,
+            media = media,
+            posterUrl = info?.posterUrl,
+            progress = progress,
+            highlight = highlight || picked,
+            favourite = favourite,
+            onClick = {
+                if (selecting) onSelect() else if (media.isNotEmpty()) onPlay()
+            },
+            onLongClick = onSelect,
+            overflow = overflow,
+        )
     } else {
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .focusOutline(MaterialTheme.shapes.large),
+                .focusOutline(MaterialTheme.shapes.large)
+                .clip(MaterialTheme.shapes.large)
+                .combinedClickable(
+                    onClick = { if (selecting) onSelect() },
+                    onLongClickLabel = str(R.string.select),
+                    onLongClick = onSelect,
+                ),
             colors = CardDefaults.cardColors(
-                containerColor = if (highlight) {
+                containerColor = if (highlight || picked) {
                     MaterialTheme.colorScheme.primaryContainer
                 } else {
                     MaterialTheme.colorScheme.surface
@@ -536,7 +699,12 @@ private fun LibraryCard(
                     modifier = Modifier
                         .size(width = 88.dp, height = 56.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = media.isNotEmpty(), onClick = onPlay),
+                        .combinedClickable(
+                            onClick = {
+                                if (selecting) onSelect() else if (media.isNotEmpty()) onPlay()
+                            },
+                            onLongClick = onSelect,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (info?.posterUrl != null) {
@@ -555,7 +723,7 @@ private fun LibraryCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = cleanText(record.name),
+                        text = (if (favourite) "♥ " else "") + cleanText(record.name),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
@@ -670,6 +838,29 @@ private fun copyText(context: Context, text: String) {
     clipboard.setPrimaryClip(ClipData.newPlainText("TorPlayer", text))
 }
 
+/** Hands the files to whatever the person picks; false if they cannot be read. */
+private fun shareFiles(context: Context, files: List<File>): Boolean = runCatching {
+    // Enough for a season, and within what one request to another app can carry.
+    val uris = ArrayList(
+        files.take(MAX_SHARED).map {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it)
+        },
+    )
+    check(uris.isNotEmpty())
+    val send = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+        type = "video/*"
+        putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        // The permission to read travels with the clip data.
+        clipData = ClipData.newRawUri(null, uris.first()).also { clip ->
+            uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+        }
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(send, str(R.string.share_files)))
+}.isSuccess
+
+private const val MAX_SHARED = 100
+
 private fun shareText(context: Context, text: String) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
@@ -678,6 +869,7 @@ private fun shareText(context: Context, text: String) {
     context.startActivity(Intent.createChooser(send, str(R.string.share_magnet)))
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PosterTile(
     record: HistoryRecord,
@@ -685,7 +877,9 @@ private fun PosterTile(
     posterUrl: String?,
     progress: Float,
     highlight: Boolean,
-    onPlay: () -> Unit,
+    favourite: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
     overflow: @Composable () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -695,7 +889,11 @@ private fun PosterTile(
                 .aspectRatio(2f / 3f)
                 .focusOutline(RoundedCornerShape(12.dp))
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(enabled = media.isNotEmpty(), onClick = onPlay),
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClickLabel = str(R.string.select),
+                    onLongClick = onLongClick,
+                ),
         ) {
             if (posterUrl != null) {
                 Poster(posterUrl, Modifier.matchParentSize())
@@ -711,6 +909,20 @@ private fun PosterTile(
                     .background(Color.Black.copy(alpha = 0.55f)),
             ) {
                 CompositionLocalProvider(LocalContentColor provides Color.White) { overflow() }
+            }
+            if (favourite) {
+                Icon(
+                    Icons.Rounded.Favorite,
+                    contentDescription = str(R.string.favourites),
+                    tint = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(4.dp)
+                        .size(18.dp),
+                )
             }
             if (progress >= 1f) {
                 Icon(

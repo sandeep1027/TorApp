@@ -43,7 +43,6 @@
     <string name="already_following">Ya sigues %1$s</string>
     <string name="following_new_episodes_after">"Siguiendo %1$s: episodios nuevos después de "</string>
     <string name="playing_in_background">Reproduciendo en segundo plano</string>
-    <string name="torapp_is_still_playing_audio_video">TorPlayer sigue reproduciendo audio o vídeo</string>
     <string name="pause">Pausa</string>
     <string name="play">Reproducir</string>
     <string name="next">Siguiente</string>
@@ -649,4 +648,24 @@
     <string name="choose_a_download">Elige una descarga para ver sus detalles aquí.</string>
     <string name="details">Detalles</string>
     <string name="choose_a_result">Elige un resultado para verlo aquí.</string>
+    <string name="undo">Deshacer</string>
+    <string name="removed_files_kept">Se quitó %1$s. Se conservan los archivos.</string>
+    <string name="removed_named">Se quitó %1$s</string>
+    <string name="paused_named">En pausa: %1$s</string>
+    <string name="resumed_named">Reanudado: %1$s</string>
+    <string name="selected_count">Seleccionados: %1$s</string>
+    <string name="select_all">Seleccionar todo</string>
+    <string name="select">Seleccionar</string>
+    <string name="remove_count">¿Quitar los elementos seleccionados (%1$s)?</string>
+    <string name="share_files">Compartir archivos</string>
+    <string name="cannot_share_files">No se pueden compartir estos archivos</string>
+    <string name="add_to_favourites">Añadir a favoritos</string>
+    <string name="remove_from_favourites">Quitar de favoritos</string>
+    <string name="favourites">Favoritos</string>
+    <string name="save_search">Guardar esta búsqueda</string>
+    <string name="remove_saved_search">Quitar la búsqueda guardada</string>
+    <string name="search_saved">Búsqueda guardada</string>
+    <string name="search_removed">Búsqueda guardada quitada</string>
+    <string name="save_title">Guardar «%1$s»</string>
+    <string name="saved_title">«%1$s» guardado</string>
 </resources>

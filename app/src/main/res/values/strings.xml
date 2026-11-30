@@ -44,7 +44,6 @@
     <string name="already_following">Already following %1$s</string>
     <string name="following_new_episodes_after">"Following %1$s: new episodes after "</string>
     <string name="playing_in_background">Playing in background</string>
-    <string name="torapp_is_still_playing_audio_video">TorPlayer is still playing audio/video</string>
     <string name="pause">Pause</string>
     <string name="play">Play</string>
     <string name="next">Next</string>
@@ -650,4 +649,24 @@
     <string name="choose_a_download">Choose a download to see its details here.</string>
     <string name="details">Details</string>
     <string name="choose_a_result">Choose a result to see it here.</string>
+    <string name="undo">Undo</string>
+    <string name="removed_files_kept">Removed %1$s. Its files were kept.</string>
+    <string name="removed_named">Removed %1$s</string>
+    <string name="paused_named">Paused %1$s</string>
+    <string name="resumed_named">Resumed %1$s</string>
+    <string name="selected_count">%1$s selected</string>
+    <string name="select_all">Select all</string>
+    <string name="select">Select</string>
+    <string name="remove_count">Remove selected items (%1$s)?</string>
+    <string name="share_files">Share files</string>
+    <string name="cannot_share_files">These files cannot be shared</string>
+    <string name="add_to_favourites">Add to favourites</string>
+    <string name="remove_from_favourites">Remove from favourites</string>
+    <string name="favourites">Favourites</string>
+    <string name="save_search">Save this search</string>
+    <string name="remove_saved_search">Remove saved search</string>
+    <string name="search_saved">Search saved</string>
+    <string name="search_removed">Saved search removed</string>
+    <string name="save_title">Save “%1$s”</string>
+    <string name="saved_title">Saved “%1$s”</string>
 </resources>

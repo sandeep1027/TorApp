@@ -1,5 +1,7 @@
 package com.torapp.ui
 
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarDuration
 import com.torapp.ui.components.isWideScreen
 import com.torapp.ui.components.hasTwoPanes
 import com.torapp.ui.components.EmptyState
@@ -209,6 +211,27 @@ fun TorAppRoot(
         val scope = rememberCoroutineScope()
         val factory = remember(container) { AppViewModelFactory(container) }
         val preferExternal = settings.playerPreference == PlayerPreference.EXTERNAL
+
+        // Says what was done, with a short while to take it back.
+        val offerUndo: (String, () -> Unit, () -> Unit) -> Unit = { message, undo, finish ->
+            // A newer action settles the one before it.
+            snackbarHostState.currentSnackbarData?.dismiss()
+            scope.launch {
+                var answered = false
+                try {
+                    val result = snackbarHostState.showSnackbar(
+                        message = message,
+                        actionLabel = str(R.string.undo),
+                        duration = SnackbarDuration.Long,
+                    )
+                    answered = true
+                    if (result == SnackbarResult.ActionPerformed) undo() else finish()
+                } finally {
+                    // Left before an answer: nothing is thrown away.
+                    if (!answered) undo()
+                }
+            }
+        }
 
         val openExternalStream: (String) -> Boolean = { id ->
             val entry = container.repository.streamEntry(id)
@@ -440,12 +463,17 @@ fun TorAppRoot(
                                 val screen = if (streaming) "stream" else "player"
                                 navController.navigate("$screen/$id${fileQuery(path)}")
                             },
+                            onSavedSearch = {
+                                searchVm.searchRecent(it)
+                                openTab("search", true)
+                            },
                         )
                     }
                 }
                 composable("search") {
                     SearchScreen(
                         viewModel = searchVm,
+                        savedSearches = container.savedSearches,
                         onBrowse = { site, query ->
                             navController.navigate("browse/${site.key}?q=${Uri.encode(query)}")
                         },
@@ -515,6 +543,7 @@ fun TorAppRoot(
                             },
                             onShare = shareItem,
                             onSelectFiles = { navController.navigate("select/$it") },
+                            onUndoable = offerUndo,
                             chosenId = shown.takeIf { twoPanes },
                         )
                     }
@@ -566,6 +595,7 @@ fun TorAppRoot(
                         onPlay = playItem,
                         onShare = shareItem,
                         resume = container.resume,
+                        favourites = container.favourites,
                         onContinue = { id, path, streaming ->
                             val screen = if (streaming) "stream" else "player"
                             navController.navigate("$screen/$id${fileQuery(path)}")
@@ -603,6 +633,7 @@ fun TorAppRoot(
                         onPlay = playItem,
                         onShare = shareItem,
                         resume = container.resume,
+                        favourites = container.favourites,
                         onContinue = { id, path, streaming ->
                             val screen = if (streaming) "stream" else "player"
                             navController.navigate("$screen/$id${fileQuery(path)}")

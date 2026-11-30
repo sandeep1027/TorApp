@@ -1,5 +1,8 @@
 package com.torapp.ui.screens
 
+import com.torapp.data.SavedList
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Star
 import com.torapp.ui.components.hasTwoPanes
 import androidx.compose.runtime.key
 import androidx.compose.material3.VerticalDivider
@@ -167,7 +170,9 @@ fun SearchScreen(
     onDeleteStreamedChange: (Boolean) -> Unit,
     /** Search a site in the in-app browser. */
     onBrowse: (BrowseSite, String) -> Unit,
+    savedSearches: SavedList,
 ) {
+    val saved by savedSearches.items.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val recent by viewModel.recentSearches.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
@@ -259,6 +264,11 @@ fun SearchScreen(
             },
             deleteStreamed = deleteStreamed,
             onDeleteStreamedChange = onDeleteStreamedChange,
+            title = parseReleaseName(result.name).title,
+            titleSaved = saved.any {
+                it.equals(parseReleaseName(result.name).title.trim(), ignoreCase = true)
+            },
+            onSaveTitle = { savedSearches.toggle(it) },
         )
     }
 
@@ -286,8 +296,34 @@ fun SearchScreen(
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (state.query.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.setQuery("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = str(R.string.clear))
+                        Row {
+                            val kept = saved.any { it.equals(state.query.trim(), ignoreCase = true) }
+                            IconButton(onClick = {
+                                savedSearches.toggle(state.query)
+                                onNotice(
+                                    str(
+                                        if (kept) {
+                                            R.string.search_removed
+                                        } else {
+                                            R.string.search_saved
+                                        },
+                                    ),
+                                )
+                            }) {
+                                Icon(
+                                    if (kept) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                    contentDescription = str(
+                                        if (kept) {
+                                            R.string.remove_saved_search
+                                        } else {
+                                            R.string.save_search
+                                        },
+                                    ),
+                                )
+                            }
+                            IconButton(onClick = { viewModel.setQuery("") }) {
+                                Icon(Icons.Rounded.Close, contentDescription = str(R.string.clear))
+                            }
                         }
                     }
                 },
@@ -345,15 +381,28 @@ fun SearchScreen(
             }
         }
 
-        // Earlier searches, while there is nothing else to show for the box.
-        if (state.query.isEmpty() && recent.isNotEmpty() &&
-            (searchFocused || state.submittedQuery.isBlank())
-        ) {
+        // Saved searches, and earlier ones while there is nothing else to show.
+        val earlier = if (searchFocused || state.submittedQuery.isBlank()) {
+            recent.filterNot { query -> saved.any { it.equals(query, ignoreCase = true) } }
+        } else {
+            emptyList()
+        }
+        if (state.query.isEmpty() && (saved.isNotEmpty() || earlier.isNotEmpty())) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(recent, key = { it }) { query ->
+                items(saved, key = { "saved-$it" }) { query ->
+                    AssistChip(
+                        onClick = {
+                            keyboard?.hide()
+                            viewModel.searchRecent(query)
+                        },
+                        label = { Text(truncate(query, 24)) },
+                        leadingIcon = { Icon(Icons.Rounded.Star, null, Modifier.size(18.dp)) },
+                    )
+                }
+                items(earlier, key = { it }) { query ->
                     AssistChip(
                         onClick = {
                             keyboard?.hide()
@@ -363,9 +412,11 @@ fun SearchScreen(
                         leadingIcon = { Icon(Icons.Rounded.History, null, Modifier.size(18.dp)) },
                     )
                 }
-                item(key = "clear-recent") {
-                    TextButton(onClick = viewModel::clearRecentSearches) {
-                        Text(str(R.string.clear))
+                if (earlier.isNotEmpty()) {
+                    item(key = "clear-recent") {
+                        TextButton(onClick = viewModel::clearRecentSearches) {
+                            Text(str(R.string.clear))
+                        }
                     }
                 }
             }
@@ -891,6 +942,10 @@ private fun ResultDetail(
     onFollow: () -> Unit,
     deleteStreamed: Boolean,
     onDeleteStreamedChange: (Boolean) -> Unit,
+    /** The film or series this release is of, to search for again later. */
+    title: String,
+    titleSaved: Boolean,
+    onSaveTitle: (String) -> Unit,
 ) {
     val release = remember(result.name) { parseReleaseName(result.name) }
     Column(
@@ -929,6 +984,26 @@ private fun ResultDetail(
             result.numFiles?.let { StatPill(Icons.AutoMirrored.Rounded.InsertDriveFile, str(R.string.files_2, it)) }
         }
         rememberMediaInfo(result.name)?.let { MediaInfoPanel(it) }
+        if (title.isNotBlank()) {
+            AssistChip(
+                onClick = { onSaveTitle(title) },
+                label = {
+                    Text(
+                        str(
+                            if (titleSaved) R.string.saved_title else R.string.save_title,
+                            truncate(title, 28),
+                        ),
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        if (titleSaved) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        null,
+                        Modifier.size(18.dp),
+                    )
+                },
+            )
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text(
             text = str(R.string.info_hash),

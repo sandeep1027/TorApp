@@ -1,5 +1,7 @@
 package com.torapp.ui
 
+import com.torapp.data.DownloadRecord
+import com.torapp.data.DownloadKind
 import com.torapp.R
 import com.torapp.i18n.str
 import androidx.lifecycle.ViewModel
@@ -328,6 +330,29 @@ class DownloadsViewModel(private val repository: DownloadRepository) : ViewModel
     fun schedule(id: String, atMillis: Long?) = repository.schedule(id, atMillis)
     fun keep(id: String) = repository.keep(id)
     fun stopSeeding(id: String) = repository.stopSeeding(id)
+
+    private val _hidden = MutableStateFlow(emptySet<String>())
+    /** Swiped away, and removed for good once the chance to undo has passed. */
+    val hidden: StateFlow<Set<String>> = _hidden.asStateFlow()
+
+    /** Takes a download off the list; returns how to undo it and how to finish. */
+    fun removeLater(record: DownloadRecord): Pair<() -> Unit, () -> Unit> {
+        // A scheduled download is left alone, so that it keeps its time.
+        val running = record.status == DownloadStatus.DOWNLOADING ||
+            (record.status == DownloadStatus.QUEUED && record.scheduledAt == null)
+        _hidden.value += record.id
+        if (running) repository.pause(record.id)
+        val undo = {
+            _hidden.value -= record.id
+            if (running) repository.resume(record.id)
+        }
+        val finish = {
+            // The same choice the remove dialog starts with.
+            repository.cancel(record.id, record.kind == DownloadKind.DEBRID)
+            _hidden.value -= record.id
+        }
+        return undo to finish
+    }
 }
 
 class SettingsViewModel(private val store: SettingsStore) : ViewModel() {

@@ -1,5 +1,10 @@
 package com.torapp.player
 
+import androidx.media3.session.MediaStyleNotificationHelper
+import androidx.media3.session.MediaSession
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.MediaMetadata
+import androidx.annotation.OptIn
 import com.torapp.i18n.str
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
@@ -23,8 +28,17 @@ object PlaybackBridge {
     @Volatile private var player: Player? = null
     @Volatile private var onClose: (() -> Unit)? = null
     @Volatile private var playbackRoute: String? = null
+    /** What the lock screen, headsets and cars talk to. */
+    @Volatile var session: MediaSession? = null
+        private set
 
-    fun attach(player: Player, route: String? = null, close: () -> Unit) {
+    fun attach(
+        player: Player,
+        session: MediaSession?,
+        route: String? = null,
+        close: () -> Unit,
+    ) {
+        this.session = session
         this.player = player
         this.playbackRoute = route
         this.onClose = close
@@ -33,6 +47,7 @@ object PlaybackBridge {
     fun detach(player: Player) {
         if (this.player === player) {
             this.player = null
+            this.session = null
             this.onClose = null
             playbackRoute = null
         }
@@ -62,9 +77,28 @@ object PlaybackBridge {
     }
 
     fun route(): String? = playbackRoute
+
+    fun title(): String? = player?.mediaMetadata?.title?.toString()
+
+    fun current(): Player? = player
 }
 
 class PlaybackService : Service() {
+    private var watched: Player? = null
+
+    // Keeps the buttons right when playback is paused from a headset.
+    private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) = updateNotification()
+
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) = updateNotification()
+    }
+
+    override fun onDestroy() {
+        watched?.removeListener(listener)
+        watched = null
+        super.onDestroy()
+    }
+
     override fun onCreate() {
         super.onCreate()
         createChannel()
@@ -74,6 +108,7 @@ class PlaybackService : Service() {
             buildNotification(),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
         )
+        watched = PlaybackBridge.current()?.also { it.addListener(listener) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -98,6 +133,7 @@ class PlaybackService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    @OptIn(UnstableApi::class)
     private fun buildNotification() = run {
         val open = NotificationHelper.openIntent(this, PlaybackBridge.route(), 0)
         val toggle = PendingIntent.getService(
@@ -119,9 +155,10 @@ class PlaybackService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle(str(R.string.playing_in_background))
-            .setContentText(str(R.string.torapp_is_still_playing_audio_video))
+            .setSmallIcon(R.drawable.ic_stat_play)
+            .setContentTitle(PlaybackBridge.title() ?: str(R.string.playing_in_background))
+            .setContentText(str(R.string.background_playback))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -138,6 +175,16 @@ class PlaybackService : Service() {
             builder.addAction(android.R.drawable.ic_media_next, str(R.string.next), next)
         }
         builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, str(R.string.close), close)
+        PlaybackBridge.session?.let { session ->
+            // Shows as media controls, on the lock screen too.
+            val style = MediaStyleNotificationHelper.MediaStyle(session)
+            if (PlaybackBridge.hasNext()) {
+                style.setShowActionsInCompactView(0, 1)
+            } else {
+                style.setShowActionsInCompactView(0)
+            }
+            builder.setStyle(style)
+        }
         builder.build()
     }
 

@@ -43,7 +43,6 @@
     <string name="already_following">%1$s को पहले से फ़ॉलो कर रहे हैं</string>
     <string name="following_new_episodes_after">%1$s फ़ॉलो किया जा रहा है: इसके बाद के नए एपिसोड</string>
     <string name="playing_in_background">बैकग्राउंड में चल रहा है</string>
-    <string name="torapp_is_still_playing_audio_video">TorPlayer अभी भी ऑडियो/वीडियो चला रहा है</string>
     <string name="pause">रोकें</string>
     <string name="play">चलाएँ</string>
     <string name="next">अगला</string>
@@ -649,4 +648,24 @@
     <string name="choose_a_download">विवरण यहाँ देखने के लिए कोई डाउनलोड चुनें।</string>
     <string name="details">विवरण</string>
     <string name="choose_a_result">यहाँ देखने के लिए कोई नतीजा चुनें।</string>
+    <string name="undo">वापस लें</string>
+    <string name="removed_files_kept">%1$s हटाया गया। फ़ाइलें रखी गई हैं।</string>
+    <string name="removed_named">%1$s हटाया गया</string>
+    <string name="paused_named">%1$s रोका गया</string>
+    <string name="resumed_named">%1$s फिर शुरू</string>
+    <string name="selected_count">%1$s चुने गए</string>
+    <string name="select_all">सभी चुनें</string>
+    <string name="select">चुनें</string>
+    <string name="remove_count">चुने गए आइटम (%1$s) हटाएँ?</string>
+    <string name="share_files">फ़ाइलें साझा करें</string>
+    <string name="cannot_share_files">ये फ़ाइलें साझा नहीं की जा सकतीं</string>
+    <string name="add_to_favourites">पसंदीदा में जोड़ें</string>
+    <string name="remove_from_favourites">पसंदीदा से हटाएँ</string>
+    <string name="favourites">पसंदीदा</string>
+    <string name="save_search">यह खोज सहेजें</string>
+    <string name="remove_saved_search">सहेजी गई खोज हटाएँ</string>
+    <string name="search_saved">खोज सहेजी गई</string>
+    <string name="search_removed">सहेजी गई खोज हटाई गई</string>
+    <string name="save_title">“%1$s” सहेजें</string>
+    <string name="saved_title">“%1$s” सहेजा गया</string>
 </resources>

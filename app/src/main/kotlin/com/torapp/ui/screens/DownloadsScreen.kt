@@ -1,5 +1,15 @@
 package com.torapp.ui.screens
 
+import com.torapp.ui.components.SelectionBar
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import com.torapp.ui.components.timeLeft
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -105,9 +115,14 @@ fun DownloadsScreen(
     onDetails: (String) -> Unit,
     onSelectFiles: (String) -> Unit,
     onShare: (String) -> Unit,
+    /** Say what was done, and offer to undo it: (message, undo, finish). */
+    onUndoable: (String, () -> Unit, () -> Unit) -> Unit,
     /** The download whose details are shown beside the list, if any. */
     chosenId: String? = null,
 ) {
+    val hidden by viewModel.hidden.collectAsStateWithLifecycle()
+    var picked by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var removingPicked by remember { mutableStateOf(false) }
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val health by viewModel.health.collectAsStateWithLifecycle()
     var scheduleFor by remember { mutableStateOf<DownloadRecord?>(null) }
@@ -124,34 +139,69 @@ fun DownloadsScreen(
     }
     val seeding = downloads.count { it.status == DownloadStatus.SEEDING }
     val speed = active.sumOf { it.speed }
+    val listed = downloads.filterNot { it.id in hidden }
+    // Anything that has gone since it was ticked no longer counts.
+    val chosen = listed.filter { it.id in picked }
+    val selecting = chosen.isNotEmpty()
+    fun toggle(id: String) {
+        picked = if (id in picked) picked - id else picked + id
+    }
+    BackHandler(enabled = selecting) { picked = emptyList() }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        PageHeader(
-            title = str(R.string.downloads),
-            subtitle = when {
-                active.isNotEmpty() -> listOfNotNull(
-                    str(R.string.active, active.size),
-                    formatBytesPerSec(speed).takeIf { it.isNotEmpty() },
-                ).joinToString(" · ")
-                seeding > 0 -> str(R.string.seeding, seeding)
-                downloads.isNotEmpty() -> str(R.string.in_the_list_nothing_running, downloads.size)
-                else -> str(R.string.nothing_downloading)
-            },
-            actions = {
-                if (canPauseAll) {
-                    IconButton(onClick = viewModel::pauseAll) {
-                        Icon(Icons.Rounded.PauseCircle, contentDescription = str(R.string.pause_all))
+        if (selecting) {
+            SelectionBar(
+                count = chosen.size,
+                onClose = { picked = emptyList() },
+                onSelectAll = { picked = listed.map { it.id } },
+            ) {
+                if (chosen.any {
+                        it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
                     }
+                ) {
+                    IconButton(onClick = {
+                        chosen.forEach { viewModel.pause(it.id) }
+                        picked = emptyList()
+                    }) { Icon(Icons.Rounded.Pause, contentDescription = str(R.string.pause)) }
                 }
-                if (canResumeAll) {
-                    IconButton(onClick = viewModel::resumeAll) {
-                        Icon(Icons.Rounded.PlayCircle, contentDescription = str(R.string.resume_all))
+                if (chosen.any { it.status == DownloadStatus.PAUSED }) {
+                    IconButton(onClick = {
+                        chosen.forEach { viewModel.resume(it.id) }
+                        picked = emptyList()
+                    }) { Icon(Icons.Rounded.PlayArrow, contentDescription = str(R.string.resume)) }
+                }
+                IconButton(onClick = { removingPicked = true }) {
+                    Icon(Icons.Rounded.Delete, contentDescription = str(R.string.remove))
+                }
+            }
+        } else {
+            PageHeader(
+                title = str(R.string.downloads),
+                subtitle = when {
+                    active.isNotEmpty() -> listOfNotNull(
+                        str(R.string.active, active.size),
+                        formatBytesPerSec(speed).takeIf { it.isNotEmpty() },
+                    ).joinToString(" · ")
+                    seeding > 0 -> str(R.string.seeding, seeding)
+                    downloads.isNotEmpty() -> str(R.string.in_the_list_nothing_running, downloads.size)
+                    else -> str(R.string.nothing_downloading)
+                },
+                actions = {
+                    if (canPauseAll) {
+                        IconButton(onClick = viewModel::pauseAll) {
+                            Icon(Icons.Rounded.PauseCircle, contentDescription = str(R.string.pause_all))
+                        }
                     }
-                }
-            },
-        )
+                    if (canResumeAll) {
+                        IconButton(onClick = viewModel::resumeAll) {
+                            Icon(Icons.Rounded.PlayCircle, contentDescription = str(R.string.resume_all))
+                        }
+                    }
+                },
+            )
+        }
 
-        if (downloads.isEmpty()) {
+        if (listed.isEmpty()) {
             EmptyState(
                 icon = Icons.Rounded.Download,
                 title = str(R.string.no_downloads_yet),
@@ -163,36 +213,100 @@ fun DownloadsScreen(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(downloads, key = { it.id }) { record ->
-                    DownloadCard(
+                items(listed, key = { it.id }) { record ->
+                    SwipeRow(
                         record = record,
-                        onPause = { viewModel.pause(record.id) },
-                        onResume = { viewModel.resume(record.id) },
-                        onRetry = { viewModel.retry(record.id) },
-                        onCancel = { removing = record },
-                        onStream = {
-                            if (record.filePaths.count { isMediaFile(it) } > 1) {
-                                picking = record
+                        enabled = !selecting,
+                        onPauseOrResume = {
+                            val name = cleanText(record.name)
+                            if (record.status == DownloadStatus.PAUSED) {
+                                viewModel.resume(record.id)
+                                onUndoable(
+                                    str(R.string.resumed_named, name),
+                                    { viewModel.pause(record.id) },
+                                    {},
+                                )
                             } else {
-                                onStream(record.id, null)
+                                viewModel.pause(record.id)
+                                onUndoable(
+                                    str(R.string.paused_named, name),
+                                    { viewModel.resume(record.id) },
+                                    {},
+                                )
                             }
                         },
-                        onDetails = { onDetails(record.id) },
-                        onSelectFiles = { onSelectFiles(record.id) },
-                        onMoveUp = { viewModel.moveUp(record.id) },
-                        onMoveDown = { viewModel.moveDown(record.id) },
-                        onSchedule = { scheduleFor = record },
-                        onStopSeeding = { viewModel.stopSeeding(record.id) },
-                        onShare = { onShare(record.id) },
-                        onKeep = { viewModel.keep(record.id) },
-                        health = health[record.id],
-                        chosen = record.id == chosenId,
-                        onReconnect = { viewModel.reconnect(record.id) },
-                        onRecheck = { viewModel.recheck(record.id) },
-                    )
+                        onRemove = {
+                            val (undo, finish) = viewModel.removeLater(record)
+                            val message = if (record.kind == DownloadKind.TORRENT) {
+                                R.string.removed_files_kept
+                            } else {
+                                R.string.removed_named
+                            }
+                            onUndoable(str(message, cleanText(record.name)), undo, finish)
+                        },
+                    ) {
+                        DownloadCard(
+                            record = record,
+                            onPause = { viewModel.pause(record.id) },
+                            onResume = { viewModel.resume(record.id) },
+                            onRetry = { viewModel.retry(record.id) },
+                            onCancel = { removing = record },
+                            onStream = {
+                                if (record.filePaths.count { isMediaFile(it) } > 1) {
+                                    picking = record
+                                } else {
+                                    onStream(record.id, null)
+                                }
+                            },
+                            onDetails = { onDetails(record.id) },
+                            onSelectFiles = { onSelectFiles(record.id) },
+                            onMoveUp = { viewModel.moveUp(record.id) },
+                            onMoveDown = { viewModel.moveDown(record.id) },
+                            onSchedule = { scheduleFor = record },
+                            onStopSeeding = { viewModel.stopSeeding(record.id) },
+                            onShare = { onShare(record.id) },
+                            onKeep = { viewModel.keep(record.id) },
+                            health = health[record.id],
+                            chosen = record.id == chosenId || record.id in picked,
+                            selecting = selecting,
+                            onSelect = { toggle(record.id) },
+                            onReconnect = { viewModel.reconnect(record.id) },
+                            onRecheck = { viewModel.recheck(record.id) },
+                        )
+                    }
                 }
             }
         }
+    }
+
+    if (removingPicked && selecting) {
+        var deleteFiles by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { removingPicked = false },
+            title = { Text(str(R.string.remove_count, chosen.size)) },
+            text = {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = deleteFiles, onValueChange = { deleteFiles = it }),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Checkbox(checked = deleteFiles, onCheckedChange = null)
+                    Text(str(R.string.also_delete_downloaded_files))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    chosen.forEach { viewModel.cancel(it.id, deleteFiles) }
+                    picked = emptyList()
+                    removingPicked = false
+                }) { Text(str(R.string.remove)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { removingPicked = false }) { Text(str(R.string.cancel)) }
+            },
+        )
     }
 
     removing?.let { record ->
@@ -362,6 +476,76 @@ private fun ScheduleDialog(
     )
 }
 
+/** Swipe right to pause or resume, left to remove. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeRow(
+    record: DownloadRecord,
+    enabled: Boolean,
+    onPauseOrResume: () -> Unit,
+    onRemove: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val state = rememberSwipeToDismissBoxState()
+    val canToggle = record.status == DownloadStatus.DOWNLOADING ||
+        record.status == DownloadStatus.QUEUED ||
+        record.status == DownloadStatus.PAUSED
+    val pauseOrResume by rememberUpdatedState(onPauseOrResume)
+    val remove by rememberUpdatedState(onRemove)
+    LaunchedEffect(state.currentValue) {
+        val swiped = state.currentValue
+        if (swiped == SwipeToDismissBoxValue.Settled) return@LaunchedEffect
+        // Back in place first, so that it is not still swiped if it returns.
+        state.snapTo(SwipeToDismissBoxValue.Settled)
+        if (swiped == SwipeToDismissBoxValue.EndToStart) remove() else pauseOrResume()
+    }
+    SwipeToDismissBox(
+        state = state,
+        enableDismissFromStartToEnd = enabled && canToggle,
+        enableDismissFromEndToStart = enabled,
+        backgroundContent = {
+            val removing = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            if (state.dismissDirection != SwipeToDismissBoxValue.Settled) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(MaterialTheme.shapes.large)
+                        .background(
+                            if (removing) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
+                        )
+                        .padding(horizontal = 24.dp),
+                    contentAlignment = if (removing) {
+                        Alignment.CenterEnd
+                    } else {
+                        Alignment.CenterStart
+                    },
+                ) {
+                    Icon(
+                        when {
+                            removing -> Icons.Rounded.Delete
+                            record.status == DownloadStatus.PAUSED -> Icons.Rounded.PlayArrow
+                            else -> Icons.Rounded.Pause
+                        },
+                        contentDescription = null,
+                        tint = if (removing) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        },
+                    )
+                }
+            }
+        },
+    ) {
+        content()
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DownloadCard(
     record: DownloadRecord,
@@ -382,6 +566,9 @@ private fun DownloadCard(
     onReconnect: () -> Unit,
     onRecheck: () -> Unit,
     chosen: Boolean,
+    /** Tapping ticks the card instead of acting on it. */
+    selecting: Boolean,
+    onSelect: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val statusColor = when (record.status) {
@@ -440,16 +627,22 @@ private fun DownloadCard(
     ).joinToString(" · ")
 
     Card(
-        onClick = {
-            when {
-                record.status == DownloadStatus.SELECTING -> onSelectFiles()
-                record.kind == DownloadKind.TORRENT -> onDetails()
-                else -> menu = true
-            }
-        },
         modifier = Modifier
             .fillMaxWidth()
-            .focusOutline(MaterialTheme.shapes.large),
+            .focusOutline(MaterialTheme.shapes.large)
+            .clip(MaterialTheme.shapes.large)
+            .combinedClickable(
+                onClick = {
+                    when {
+                        selecting -> onSelect()
+                        record.status == DownloadStatus.SELECTING -> onSelectFiles()
+                        record.kind == DownloadKind.TORRENT -> onDetails()
+                        else -> menu = true
+                    }
+                },
+                onLongClickLabel = str(R.string.select),
+                onLongClick = onSelect,
+            ),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = MaterialTheme.shapes.large,
         border = if (chosen) {
@@ -482,53 +675,60 @@ private fun DownloadCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                FilledTonalIconButton(onClick = main.third) {
-                    Icon(main.first, contentDescription = main.second)
-                }
-                Box {
-                    IconButton(onClick = { menu = true }) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = str(R.string.more))
+                if (selecting) {
+                    Checkbox(
+                        checked = chosen,
+                        onCheckedChange = { onSelect() },
+                    )
+                } else {
+                    FilledTonalIconButton(onClick = main.third) {
+                        Icon(main.first, contentDescription = main.second)
                     }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        @Composable
-                        fun entry(text: String, icon: ImageVector, action: () -> Unit) {
-                            DropdownMenuItem(
-                                text = { Text(text) },
-                                leadingIcon = { Icon(icon, null) },
-                                onClick = { menu = false; action() },
-                            )
+                    Box {
+                        IconButton(onClick = { menu = true }) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = str(R.string.more))
                         }
-                        if (canStream) entry(str(R.string.stream_2), Icons.Rounded.PlayCircle, onStream)
-                        if (record.status == DownloadStatus.DOWNLOADING ||
-                            record.status == DownloadStatus.QUEUED
-                        ) {
-                            entry(str(R.string.pause), Icons.Rounded.Pause, onPause)
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            @Composable
+                            fun entry(text: String, icon: ImageVector, action: () -> Unit) {
+                                DropdownMenuItem(
+                                    text = { Text(text) },
+                                    leadingIcon = { Icon(icon, null) },
+                                    onClick = { menu = false; action() },
+                                )
+                            }
+                            if (canStream) entry(str(R.string.stream_2), Icons.Rounded.PlayCircle, onStream)
+                            if (record.status == DownloadStatus.DOWNLOADING ||
+                                record.status == DownloadStatus.QUEUED
+                            ) {
+                                entry(str(R.string.pause), Icons.Rounded.Pause, onPause)
+                            }
+                            if (record.status == DownloadStatus.PAUSED) {
+                                entry(str(R.string.resume), Icons.Rounded.PlayArrow, onResume)
+                            }
+                            if (record.status == DownloadStatus.SEEDING) {
+                                entry(str(R.string.stop_seeding), Icons.Rounded.Close, onStopSeeding)
+                            }
+                            if (record.status == DownloadStatus.QUEUED) {
+                                entry(str(R.string.move_up), Icons.Rounded.KeyboardArrowUp, onMoveUp)
+                                entry(str(R.string.move_down), Icons.Rounded.KeyboardArrowDown, onMoveDown)
+                            }
+                            if (record.status != DownloadStatus.SEEDING &&
+                                record.status != DownloadStatus.SELECTING
+                            ) {
+                                entry(str(R.string.schedule), Icons.Rounded.Schedule, onSchedule)
+                            }
+                            if (canStream && record.deleteAfterWatching) {
+                                entry(str(R.string.keep_after_watching), Icons.Rounded.Bookmark, onKeep)
+                            }
+                            if (canStream) {
+                                entry(str(R.string.play_on_another_device), Icons.Rounded.Cast, onShare)
+                            }
+                            if (record.kind == DownloadKind.TORRENT) {
+                                entry(str(R.string.torrent_details), Icons.Rounded.Info, onDetails)
+                            }
+                            entry(str(R.string.remove), Icons.Rounded.Delete, onCancel)
                         }
-                        if (record.status == DownloadStatus.PAUSED) {
-                            entry(str(R.string.resume), Icons.Rounded.PlayArrow, onResume)
-                        }
-                        if (record.status == DownloadStatus.SEEDING) {
-                            entry(str(R.string.stop_seeding), Icons.Rounded.Close, onStopSeeding)
-                        }
-                        if (record.status == DownloadStatus.QUEUED) {
-                            entry(str(R.string.move_up), Icons.Rounded.KeyboardArrowUp, onMoveUp)
-                            entry(str(R.string.move_down), Icons.Rounded.KeyboardArrowDown, onMoveDown)
-                        }
-                        if (record.status != DownloadStatus.SEEDING &&
-                            record.status != DownloadStatus.SELECTING
-                        ) {
-                            entry(str(R.string.schedule), Icons.Rounded.Schedule, onSchedule)
-                        }
-                        if (canStream && record.deleteAfterWatching) {
-                            entry(str(R.string.keep_after_watching), Icons.Rounded.Bookmark, onKeep)
-                        }
-                        if (canStream) {
-                            entry(str(R.string.play_on_another_device), Icons.Rounded.Cast, onShare)
-                        }
-                        if (record.kind == DownloadKind.TORRENT) {
-                            entry(str(R.string.torrent_details), Icons.Rounded.Info, onDetails)
-                        }
-                        entry(str(R.string.remove), Icons.Rounded.Delete, onCancel)
                     }
                 }
             }

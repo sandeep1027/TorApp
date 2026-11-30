@@ -42,6 +42,9 @@ class AppContainer(context: Context) {
     val settings = SettingsStore(appContext)
     val resume = ResumeStore(appContext)
     val searchHistory = SearchHistory(appContext)
+    val savedSearches = com.torapp.data.SavedList(appContext, "torapp_saved_searches")
+    /** Library item ids marked as favourites. */
+    val favourites = com.torapp.data.SavedList(appContext, "torapp_favourites")
     val trackMemory = com.torapp.data.TrackMemory(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val fetcher = RetryingHttpFetcher(OkHttpHttpFetcher())

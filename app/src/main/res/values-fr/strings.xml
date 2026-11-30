@@ -43,7 +43,6 @@
     <string name="already_following">Vous suivez déjà %1$s</string>
     <string name="following_new_episodes_after">"Suivi de %1$s : nouveaux épisodes après "</string>
     <string name="playing_in_background">Lecture en arrière-plan</string>
-    <string name="torapp_is_still_playing_audio_video">TorPlayer lit toujours de l\'audio ou de la vidéo</string>
     <string name="pause">Pause</string>
     <string name="play">Lire</string>
     <string name="next">Suivant</string>
@@ -649,4 +648,24 @@
     <string name="choose_a_download">Choisissez un téléchargement pour voir ses détails ici.</string>
     <string name="details">Détails</string>
     <string name="choose_a_result">Choisissez un résultat pour l’afficher ici.</string>
+    <string name="undo">Annuler</string>
+    <string name="removed_files_kept">%1$s retiré. Ses fichiers sont conservés.</string>
+    <string name="removed_named">%1$s retiré</string>
+    <string name="paused_named">%1$s en pause</string>
+    <string name="resumed_named">%1$s repris</string>
+    <string name="selected_count">Sélection : %1$s</string>
+    <string name="select_all">Tout sélectionner</string>
+    <string name="select">Sélectionner</string>
+    <string name="remove_count">Retirer la sélection (%1$s) ?</string>
+    <string name="share_files">Partager les fichiers</string>
+    <string name="cannot_share_files">Impossible de partager ces fichiers</string>
+    <string name="add_to_favourites">Ajouter aux favoris</string>
+    <string name="remove_from_favourites">Retirer des favoris</string>
+    <string name="favourites">Favoris</string>
+    <string name="save_search">Enregistrer cette recherche</string>
+    <string name="remove_saved_search">Retirer la recherche enregistrée</string>
+    <string name="search_saved">Recherche enregistrée</string>
+    <string name="search_removed">Recherche enregistrée retirée</string>
+    <string name="save_title">Enregistrer « %1$s »</string>
+    <string name="saved_title">« %1$s » enregistré</string>
 </resources>

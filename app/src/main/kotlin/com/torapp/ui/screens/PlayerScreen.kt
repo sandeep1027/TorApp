@@ -1,5 +1,6 @@
 package com.torapp.ui.screens
 
+import androidx.media3.session.MediaSession
 import com.torapp.i18n.str
 import android.app.Activity
 import android.app.PictureInPictureParams
@@ -677,12 +678,20 @@ fun PlayerScreen(
         player.setHandleAudioBecomingNoisy(true)
         player.repeatMode = Player.REPEAT_MODE_OFF
         val playbackRoute = if (isDirect || stream) "downloads" else "player/$id"
-        PlaybackBridge.attach(player, playbackRoute) { player.pause() }
+        // Lets the lock screen, headset buttons and car controls drive playback.
+        // The name is unique because a new player can open before an old one closes.
+        val session = runCatching {
+            MediaSession.Builder(context, player)
+                .setId("torplayer-${System.nanoTime()}")
+                .build()
+        }.getOrNull()
+        PlaybackBridge.attach(player, session, playbackRoute) { player.pause() }
         onDispose {
             savePosition()
             countdownJob?.cancel()
             PlaybackBridge.detach(player)
             player.removeListener(listener)
+            session?.release()
             player.release()
         }
     }
