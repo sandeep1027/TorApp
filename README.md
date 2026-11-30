@@ -1,10 +1,10 @@
-# TorApp for Android
+# TorPlayer for Android
 
 A native Android replica of [baairon/torlink](https://github.com/baairon/torlink): a curated torrent finder, downloader, library, and player that runs entirely on the device.
 
 This is **not** a port of the Node/Ink application. Android has no Node runtime, and WebTorrent's TCP/UDP engine cannot run in a JavaScript sandbox, so the client is rebuilt around native Android building blocks:
 
-| torlink (desktop) | TorApp |
+| torlink (desktop) | TorPlayer |
 |---|---|
 | Ink + React TUI | Kotlin + Jetpack Compose, Material 3 |
 | WebTorrent 3 | **libtorrent4j** (native libtorrent, MIT) |
@@ -53,16 +53,16 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - **Global and per-torrent speed limits**: download/upload KB/s in Settings, plus torrent-details limits; seed ratio and seed-time limits; Wi-Fi-only and charging-only pause rules
 - **Queue controls**: reorder queued downloads, schedule a start at 15 min/1 h/3 h/1 day, and start scheduled items immediately
 - **Seed manager**: completed torrents remain visible as SEEDING with a Stop seeding action
-- **Watchlist / RSS**: query rules and magnet RSS feeds are checked while TorApp runs and by WorkManager while it is closed; new matches queue automatically
+- **Watchlist / RSS**: query rules and magnet RSS feeds are checked while TorPlayer runs and by WorkManager while it is closed; new matches queue automatically
 - **Background automation**: WorkManager watchlist checks, maintenance/retention, and scheduled-download activation
 - **Notifications**: completion and watchlist-match alerts; per-download Pause/Resume/Cancel notifications; Pause all / Resume all summary; deep links to the exact download/player; background playback Play/Pause/Next/Close controls; category toggles in Settings
 - **Storage & cleanup**: usage/free-space display, optional auto-delete after watching, and retention cleanup for finished items
 - **Backup & restore**: JSON export/import of queue, history, settings and debrid tokens through SAF
 - **Debrid account status**: check provider premium/expiry from Settings after saving a token
 - **Local HTTP stream server** on `127.0.0.1` with Range support, a per-run path token, and a foreground Streaming service
-- **Progressive playback**: verified in the built-in Media3 player while a torrent is still downloading; active streams stay in TorApp, completed files can use the chosen external player
+- **Progressive playback**: verified in the built-in Media3 player while a torrent is still downloading; active streams stay in TorPlayer, completed files can use the chosen external player
 - **Torrent details**: Status, Files, Trackers and Peers tabs with a one-second live refresh
-- **SAF export folder + MediaStore**: choose a persistable folder in Settings; export completed files from Library to that folder or to `Downloads/TorApp`
+- **SAF export folder + MediaStore**: choose a persistable folder in Settings; export completed files from Library to that folder or to `Downloads/TorPlayer`
 - **In-app update check + installer**: reads GitHub commits/release, shows a changelog, downloads the APK in-app, verifies SHA-256 and the signing certificate, then opens Android's installer
 - **Tracker editing**: one announce URL per line, replace + force reannounce; per-file Normal/High/Skip priorities persist across restart
 - **TorBox / Real-Debrid (optional, off by default)**: recommended provider, multi-file selection, cached-only, account/plan status, and expired-link re-resolve on retry
@@ -88,7 +88,7 @@ Verified:
 - 244 latest results, per-source health chips, search for “matrix”, detail sheet, Movies filter, refresh
 - Magnet `VIEW` intent → metadata → download; pause and resume
 - Persistence: force-stop and reinstall resumed the download at 57% from disk
-- Foreground service record: `isForeground=true`, notification id `4101`, title “TorApp”
+- Foreground service record: `isForeground=true`, notification id `4101`, title “TorPlayer”
 - Completion → history → Library → built-in ExoPlayer playback (H.264/MP3) → PiP mode
 - **Progressive playback while downloading**: Big Buck Bunny at ~1% played in built-in Media3; completing files can hand off to any installed external player
 - Theme switching, settings, and the rebuilt status/stat rows
@@ -107,13 +107,13 @@ Remaining emulator caveats:
 
 - PiP mode activates but the emulator paints the app placeholder instead of the video frame. Verify on a physical device.
 - The notification record exists, but this emulator's quick shade grouped it under “Silent” and did not render the card in the screenshot.
-- Debug cold start is ~30–50 s fresh and ~10–13 s after `cmd package compile -m speed`; the emulator later hit system-wide ANRs (Wellbeing, SafetyHub, TTS, and TorApp). These look like host/emulator load rather than TorApp logic, but a physical-device pass is still required.
+- Debug cold start is ~30–50 s fresh and ~10–13 s after `cmd package compile -m speed`; the emulator later hit system-wide ANRs (Wellbeing, SafetyHub, TTS, and TorPlayer). These look like host/emulator load rather than TorPlayer logic, but a physical-device pass is still required.
 - The new torrent-details screen has build/lint coverage but no device smoke test yet.
 
 ### Not yet
 
 - A dedicated seeding manager. The “Keep seeding” setting keeps the libtorrent handle alive after completion, but there is no seed list UI yet.
-- **Progressive playback is verified in built-in Media3 while a torrent downloads.** TorApp serves a full 200 response for no-Range requests, uses libtorrent `QUERY_PIECES` for real piece availability, and waits per 256 KiB range. External players do not reliably handle the long-lived partial response, so active streams intentionally use built-in Media3; completed files can use any installed external player.
+- **Progressive playback is verified in built-in Media3 while a torrent downloads.** TorPlayer serves a full 200 response for no-Range requests, uses libtorrent `QUERY_PIECES` for real piece availability, and waits per 256 KiB range. External players do not reliably handle the long-lived partial response, so active streams intentionally use built-in Media3; completed files can use any installed external player.
 - PiP video content on the emulator: PiP mode activates, but the emulator shows the app placeholder instead of the video frame. The player now uses a `TextureView`; verify on physical hardware.
 - No live provider smoke test was run without credentials. The client request/parse paths are covered by unit tests, and tokens are stored in local `SharedPreferences` rather than encrypted storage.
 - Cached-only on Real-Debrid uses `torrents/instantAvailability`; it only works for hex info hashes.
@@ -238,7 +238,7 @@ Source-specific behavior is intentionally preserved from torlink:
 1. Open **Settings → Debrid** and enable **Enable Debrid**. It is off by default, so no provider UI or API calls are exposed until you turn it on.
 2. Add a TorBox API key and/or a Real-Debrid private API token, then save.
 3. Open a search result and tap **Debrid**. The dialog lists configured providers, marks the preferred one, and can restrict results to cached torrents.
-4. Pick **Stream** or **Download**. TorApp lists every provider file; choose one for streaming or several for download.
+4. Pick **Stream** or **Download**. TorPlayer lists every provider file; choose one for streaming or several for download.
 5. Stream opens the direct file; Download creates one resumable direct download per selected file in Downloads/Library with a TorBox/Real-Debrid label.
 6. If a debrid download fails after a link expires, **Retry** re-resolves the stored file identity through the provider.
 7. No provider call is made for a normal magnet download. Tokens are stored in local `SharedPreferences` and are sent only to the provider selected for the action.
@@ -331,12 +331,12 @@ The `:core` module is written to become Kotlin Multiplatform `commonMain`:
 
 ## Legal and privacy
 
-- TorApp does not host, upload, or index content. It queries public indexes and participates in the BitTorrent swarm directly.
+- TorPlayer does not host, upload, or index content. It queries public indexes and participates in the BitTorrent swarm directly.
 - Downloading or sharing copyrighted material may be illegal where you live. The first-launch dialog and the About card say this explicitly.
 - No analytics, accounts, or central server. Sources see the requests the app makes; peers see the swarm traffic.
 - The stream server binds `127.0.0.1` only, uses a random port and a per-run path token, and is not exposed to the LAN.
-- TorApp can hand completed files to any installed external video player. TorApp does not bundle or modify those apps; if none can be opened, the built-in Media3 player is used.
-- The built-in player is an original MIT Media3 implementation inspired by CloudStream's UX. No CloudStream GPL source is copied into TorApp.
+- TorPlayer can hand completed files to any installed external video player. TorPlayer does not bundle or modify those apps; if none can be opened, the built-in Media3 player is used.
+- The built-in player is an original MIT Media3 implementation inspired by CloudStream's UX. No CloudStream GPL source is copied into TorPlayer.
 - The build is intended for personal sideloading/F-Droid, not Google Play.
 
 This project is a replica inspired by [torlink](https://github.com/baairon/torlink), which is MIT licensed. The Android implementation is original Kotlin/Compose code.

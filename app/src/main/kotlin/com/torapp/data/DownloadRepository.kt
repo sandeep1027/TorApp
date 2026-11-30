@@ -1296,7 +1296,7 @@ class DownloadRepository(
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(file.name))
                 put(
                     MediaStore.MediaColumns.RELATIVE_PATH,
-                    Environment.DIRECTORY_DOWNLOADS + "/TorApp",
+                    Environment.DIRECTORY_DOWNLOADS + "/TorPlayer",
                 )
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
@@ -1333,7 +1333,7 @@ class DownloadRepository(
     private fun safeFolderName(name: String): String = name
         .replace(Regex("[\\\\/:*?\"<>|]"), "_")
         .take(80)
-        .ifBlank { "TorApp" }
+        .ifBlank { "TorPlayer" }
 
     private fun mimeOf(name: String): String {
         val extension = name.substringAfterLast('.', "").lowercase()

@@ -853,7 +853,7 @@ fun SettingsScreen(
                     onChange = { includeSecrets = it },
                 )
                 OutlinedButton(
-                    onClick = { backupExport.launch("TorApp-backup-${System.currentTimeMillis()}.json") },
+                    onClick = { backupExport.launch("TorPlayer-backup-${System.currentTimeMillis()}.json") },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(str(R.string.export_backup)) }
                 OutlinedButton(
@@ -878,7 +878,7 @@ fun SettingsScreen(
             SettingsGroup(
                 icon = Icons.Rounded.Info,
                 title = str(R.string.about),
-                summary = "TorApp ${BuildConfig.VERSION_NAME}",
+                summary = "TorPlayer ${BuildConfig.VERSION_NAME}",
                 open = openGroup == "about",
                 onToggle = { toggle("about", 8) },
             ) {
@@ -892,7 +892,7 @@ fun SettingsScreen(
                         tint = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = "TorApp ${BuildConfig.VERSION_NAME}",
+                        text = "TorPlayer ${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
@@ -1087,5 +1087,5 @@ private fun ThemeMode.label(): String = when (this) {
 
 private fun copyText(context: Context, text: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-    clipboard.setPrimaryClip(ClipData.newPlainText("TorApp", text))
+    clipboard.setPrimaryClip(ClipData.newPlainText("TorPlayer", text))
 }

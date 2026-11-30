@@ -1050,5 +1050,5 @@ private fun SearchCategory.label(): String = when (this) {
 
 private fun copyText(context: Context, text: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-    clipboard.setPrimaryClip(ClipData.newPlainText("TorApp", text))
+    clipboard.setPrimaryClip(ClipData.newPlainText("TorPlayer", text))
 }

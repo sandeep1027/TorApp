@@ -4,10 +4,14 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- A "T": the bar on top, with a play button as its stem. -->
+    <path
+        android:fillColor="#5FD0C5"
+        android:pathData="M38,29H70A6,6 0,0 1,70 41H38A6,6 0,0 1,38 29Z" />
     <path
         android:fillColor="#A78BFA"
-        android:pathData="M54,16a38,38 0,1 0,0.01,0z" />
-    <path
-        android:fillColor="#0E0B14"
-        android:pathData="M45,36L74,54L45,72Z" />
+        android:pathData="M47,49L72,64L47,79Z"
+        android:strokeColor="#A78BFA"
+        android:strokeLineJoin="round"
+        android:strokeWidth="5" />
 </vector>

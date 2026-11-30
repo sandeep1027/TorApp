@@ -121,7 +121,7 @@ fun HomeScreen(
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { PageHeader(title = "TorApp", subtitle = str(R.string.home_subtitle)) }
+        item { PageHeader(title = "TorPlayer", subtitle = str(R.string.home_subtitle)) }
         item {
             HomeCard(onClick = onSearch) {
                 Row(

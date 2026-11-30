@@ -73,7 +73,7 @@ object CrashLog {
         directory(context).mkdirs()
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date(atMillis))
         val header = listOf(
-            "TorApp ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}, ${BuildConfig.GIT_COMMIT})",
+            "TorPlayer ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}, ${BuildConfig.GIT_COMMIT})",
             "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
             "Device ${Build.MANUFACTURER} ${Build.MODEL}",
             "Time $time",

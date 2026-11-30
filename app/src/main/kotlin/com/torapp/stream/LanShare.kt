@@ -120,7 +120,7 @@ class LanShare(
         val body = (
             "<!doctype html><meta charset=\"utf-8\">" +
                 "<meta name=\"viewport\" content=\"width=device-width\">" +
-                "<title>TorApp</title><body style=\"font-family:sans-serif;padding:16px\">" +
+                "<title>TorPlayer</title><body style=\"font-family:sans-serif;padding:16px\">" +
                 "<h2>${escape(share.session.name)}</h2><ul>$items</ul>"
             ).toByteArray(Charsets.UTF_8)
         val out = socket.getOutputStream()

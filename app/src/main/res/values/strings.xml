@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">TorApp</string>
+    <string name="app_name" translatable="false">TorPlayer</string>
     <string name="waiting_wifi">Waiting for Wi-Fi</string>
     <string name="waiting_charger">Waiting for charger</string>
     <string name="torrent_added">Torrent added</string>
@@ -36,25 +36,25 @@
     <string name="no_apk_asset_is_attached_to">No APK asset is attached to this release.</string>
     <string name="empty_download_response">Empty download response</string>
     <string name="downloaded_apk_checksum_does_not_match">Downloaded APK checksum does not match the release.</string>
-    <string name="apk_is_not_signed_with_torapp">APK is not signed with TorApp\'s installed release key.</string>
+    <string name="apk_is_not_signed_with_torapp">APK is not signed with TorPlayer\'s installed release key.</string>
     <string name="update_download_failed">Update download failed</string>
-    <string name="allow_installs_from_torapp_then_tap">Allow installs from TorApp, then tap Install again.</string>
+    <string name="allow_installs_from_torapp_then_tap">Allow installs from TorPlayer, then tap Install again.</string>
     <string name="could_not_open_the_package_installer">Could not open the package installer</string>
     <string name="that_release_is_not_a_single">That release is not a single episode</string>
     <string name="already_following">Already following %1$s</string>
     <string name="following_new_episodes_after">"Following %1$s: new episodes after "</string>
     <string name="playing_in_background">Playing in background</string>
-    <string name="torapp_is_still_playing_audio_video">TorApp is still playing audio/video</string>
+    <string name="torapp_is_still_playing_audio_video">TorPlayer is still playing audio/video</string>
     <string name="pause">Pause</string>
     <string name="play">Play</string>
     <string name="next">Next</string>
     <string name="close">Close</string>
     <string name="background_playback">Background playback</string>
-    <string name="playback_controls_while_torapp_is_in">Playback controls while TorApp is in the background</string>
+    <string name="playback_controls_while_torapp_is_in">Playback controls while TorPlayer is in the background</string>
     <string name="queued">Queued: %1$s</string>
     <string name="starting_2">Starting…</string>
     <string name="downloading">Downloading: %1$s</string>
-    <string name="torapp_downloads">TorApp downloads</string>
+    <string name="torapp_downloads">TorPlayer downloads</string>
     <string name="pause_all">Pause all</string>
     <string name="resume_all">Resume all</string>
     <string name="queued_2">Queued</string>
@@ -62,7 +62,7 @@
     <string name="cancel">Cancel</string>
     <string name="downloads">Downloads</string>
     <string name="torrent_download_progress">Torrent download progress</string>
-    <string name="torapp_events">TorApp events</string>
+    <string name="torapp_events">TorPlayer events</string>
     <string name="completed_downloads_watchlist_matches_and_playback">Completed downloads, watchlist matches and playback</string>
     <string name="download_complete">Download complete</string>
     <string name="watchlist_match">Watchlist match</string>
@@ -70,7 +70,7 @@
     <string name="play_with">Play with</string>
     <string name="sharing_on_your_network">Sharing on your network</string>
     <string name="streaming_to_player">Streaming to player</string>
-    <string name="torapp_is_serving_a_local_stream">TorApp is serving a local stream</string>
+    <string name="torapp_is_serving_a_local_stream">TorPlayer is serving a local stream</string>
     <string name="stop">Stop</string>
     <string name="streaming">Streaming</string>
     <string name="local_stream_served_to_a_video">Local stream served to a video player</string>
@@ -84,7 +84,7 @@
     <string name="could_not_queue_this_torrent">Could not queue this torrent</string>
     <string name="exported_to_folder">Exported to folder</string>
     <string name="choose_an_export_folder_in_settings">Choose an export folder in Settings</string>
-    <string name="saved_to_downloads_torapp">Saved to Downloads/TorApp</string>
+    <string name="saved_to_downloads_torapp">Saved to Downloads/TorPlayer</string>
     <string name="export_failed">Export failed</string>
     <string name="backup_exported">Backup exported</string>
     <string name="backup_export_failed">Backup export failed</string>
@@ -98,7 +98,7 @@
     <string name="keep_sharing">Keep sharing</string>
     <string name="stop_sharing">Stop sharing</string>
     <string name="before_you_start">Before you start</string>
-    <string name="torapp_searches_public_torrent_indexes_and">TorApp searches public torrent indexes and downloads through the BitTorrent network. It does not host or index content itself. Downloading copyrighted material may be illegal where you live — you are responsible for what you download and share.</string>
+    <string name="torapp_searches_public_torrent_indexes_and">TorPlayer searches public torrent indexes and downloads through the BitTorrent network. It does not host or index content itself. Downloading copyrighted material may be illegal where you live — you are responsible for what you download and share.</string>
     <string name="i_understand">I understand</string>
     <string name="update_available">Update available</string>
     <string name="installed_latest">Installed %1$s → latest %2$s</string>
@@ -265,7 +265,7 @@
     <string name="preparing_stream">Preparing stream…</string>
     <string name="waiting_for_the_torrent_s_file">Waiting for the torrent\'s file list</string>
     <string name="nothing_to_play">Nothing to play</string>
-    <string name="this_torrent_has_no_audio_or">This torrent has no audio or video file that TorApp recognises.</string>
+    <string name="this_torrent_has_no_audio_or">This torrent has no audio or video file that TorPlayer recognises.</string>
     <string name="external_subtitle">External subtitle</string>
     <string name="subtitle_search_failed">Subtitle search failed</string>
     <string name="could_not_download_subtitle">Could not download subtitle</string>
@@ -352,7 +352,7 @@
     <string name="ask_every_time">Ask every time</string>
     <string name="no_external_video_players_found_install">No external video players found. Install one from your app store, or switch to Built-in.</string>
     <string name="debrid_2">Debrid</string>
-    <string name="optional_provider_support_off_by_default">Optional provider support. Off by default; TorApp makes no TorBox or Real-Debrid calls until you enable it and use the Debrid action from a search result.</string>
+    <string name="optional_provider_support_off_by_default">Optional provider support. Off by default; TorPlayer makes no TorBox or Real-Debrid calls until you enable it and use the Debrid action from a search result.</string>
     <string name="enable_debrid">Enable Debrid</string>
     <string name="show_the_debrid_action_and_allow">Show the Debrid action and allow provider API calls.</string>
     <string name="reject_torrents_that_the_provider_has">Reject torrents that the provider has not already cached.</string>
@@ -383,7 +383,7 @@
     <string name="download_folder">Download folder</string>
     <string name="sd_card_or_usb_free_of">SD card or USB · %1$s free of %2$s</string>
     <string name="internal_storage_free_of">Internal storage · %1$s free of %2$s</string>
-    <string name="applies_to_new_downloads_existing_ones">Applies to new downloads. Existing ones stay where they are, and uninstalling TorApp deletes both folders.</string>
+    <string name="applies_to_new_downloads_existing_ones">Applies to new downloads. Existing ones stay where they are, and uninstalling TorPlayer deletes both folders.</string>
     <string name="folder_path_copied">Folder path copied</string>
     <string name="copy_path">Copy path</string>
     <string name="download_folder_reset">Download folder reset</string>
@@ -407,7 +407,7 @@
     <string name="notify_when_a_download_finishes">Notify when a download finishes</string>
     <string name="watchlist_matches">Watchlist matches</string>
     <string name="notify_when_a_watch_rule_adds">Notify when a watch rule adds downloads</string>
-    <string name="show_playback_controls_while_torapp_is">Show playback controls while TorApp is in the background</string>
+    <string name="show_playback_controls_while_torapp_is">Show playback controls while TorPlayer is in the background</string>
     <string name="opensubtitles_api_key">OpenSubtitles API key</string>
     <string name="online_subtitle_search_is_disabled_until">Online subtitle search is disabled until a key is set. Each person supplies their own free key.</string>
     <string name="api_key">API key</string>
@@ -436,10 +436,10 @@
     <string name="import_backup">Import backup</string>
     <string name="backups_include_the_queue_history_and">Backups include the queue, history and settings. Keys already on this device are kept when you restore.</string>
     <string name="about">About</string>
-    <string name="torapp_is_a_native_android_torrent">TorApp is a native Android torrent client inspired by torlink. Search, downloads, seeding and playback happen on this device.</string>
+    <string name="torapp_is_a_native_android_torrent">TorPlayer is a native Android torrent client inspired by torlink. Search, downloads, seeding and playback happen on this device.</string>
     <string name="engine_libtorrent4j_libtorrent_player_androidx_media3">Engine: libtorrent4j (libtorrent) · Player: AndroidX Media3 ExoPlayer</string>
     <string name="sources_fitgirl_yts_the_pirate_bay">Sources: FitGirl, YTS, The Pirate Bay, EZTV, Nyaa, SubsPlease, BitTorrented</string>
-    <string name="torapp_does_not_host_or_index">TorApp does not host or index content. Downloading copyrighted material may be illegal where you live; you are responsible for what you download and share. This build is for personal sideloading.</string>
+    <string name="torapp_does_not_host_or_index">TorPlayer does not host or index content. Downloading copyrighted material may be illegal where you live; you are responsible for what you download and share. This build is for personal sideloading.</string>
     <string name="premium">Premium</string>
     <string name="free">Free</string>
     <string name="valid_until">Valid until %1$s</string>
@@ -509,7 +509,7 @@
     <string name="updating">Updating</string>
     <string name="not_contacted">Not contacted</string>
     <string name="not_working">Not working</string>
-    <string name="automatic_downloads_while_torapp_is_running">Automatic downloads while TorApp is running</string>
+    <string name="automatic_downloads_while_torapp_is_running">Automatic downloads while TorPlayer is running</string>
     <string name="add_rule">Add rule</string>
     <string name="no_watch_rules">No watch rules</string>
     <string name="add_a_search_query_or_an">Add a search query or an RSS feed. New matching magnets are queued automatically.</string>
@@ -547,9 +547,9 @@
     <string name="vpn_only_explained">Torrents and downloads move only while a VPN is connected. Searches and posters are not blocked.</string>
     <string name="statistics">Statistics</string>
     <string name="crash_report">Crash report</string>
-    <string name="crash_report_subject">TorApp crash report</string>
+    <string name="crash_report_subject">TorPlayer crash report</string>
     <string name="share_report">Share report</string>
-    <string name="crash_report_privacy">TorApp closed unexpectedly. This report stays on your device unless you share it. Links, file paths and keys are removed, but read it before sharing.</string>
+    <string name="crash_report_privacy">TorPlayer closed unexpectedly. This report stays on your device unless you share it. Links, file paths and keys are removed, but read it before sharing.</string>
     <string name="no_crash_report">No crash has been recorded.</string>
     <string name="view_crash_report">View crash report</string>
     <string name="delete_report">Delete report</string>
@@ -604,12 +604,12 @@
     <string name="downloaded_of_total">%1$s of %2$s downloaded</string>
     <string name="no_peers_yet">No peers yet. A result with more seeders may start faster.</string>
     <string name="ready_from_start">%1$s ready from the start</string>
-    <string name="tap_a_magnet_link">Tap a magnet link or torrent file to add it to TorApp.</string>
+    <string name="tap_a_magnet_link">Tap a magnet link or torrent file to add it to TorPlayer.</string>
     <string name="browser_not_covered_by_vpn">VPN only does not cover this browser.</string>
     <string name="blocked_a_page_from">Blocked a page from %1$s</string>
     <string name="open_anyway">Open anyway</string>
     <string name="only_torrent_files">Only torrent files can be added.</string>
-    <string name="add_to_torapp">Add this to TorApp?</string>
+    <string name="add_to_torapp">Add this to TorPlayer?</string>
     <string name="checking_files">Checking files · %1$s%%</string>
     <string name="looking_for_peers_for_list">Looking for a peer to send the file list</string>
     <string name="getting_file_list">Getting the file list</string>
@@ -642,7 +642,7 @@
     <string name="tab_library">Library</string>
     <string name="grid">Grid</string>
     <string name="share_log">Share log</string>
-    <string name="engine_log_subject">TorApp engine log</string>
+    <string name="engine_log_subject">TorPlayer engine log</string>
     <string name="pure_black">Pure black</string>
     <string name="pure_black_note">Black background in the dark theme, which saves power on OLED screens</string>
     <string name="wallpaper_colours">Wallpaper colours</string>

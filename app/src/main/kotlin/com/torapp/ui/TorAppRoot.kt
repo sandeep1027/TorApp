@@ -218,7 +218,7 @@ fun TorAppRoot(
                     false
                 }
                 // External players do not handle our long-lived partial HTTP
-                // response reliably. In-progress torrents stay in TorApp.
+                // response reliably. In-progress torrents stay in TorPlayer.
                 !entry.complete -> false
                 else -> {
                     val url = container.streamServer.urlFor(id)
@@ -277,7 +277,7 @@ fun TorAppRoot(
                     val name = container.repository.history.value
                         .firstOrNull { it.id == id }?.name
                         ?: container.repository.downloads.value.firstOrNull { it.id == id }?.name
-                        ?: "TorApp"
+                        ?: "TorPlayer"
                     val started = withContext(Dispatchers.IO) {
                         container.lanShare.start(id, name)
                     }

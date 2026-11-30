@@ -667,7 +667,7 @@ internal fun ContinueRow(
 
 private fun copyText(context: Context, text: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-    clipboard.setPrimaryClip(ClipData.newPlainText("TorApp", text))
+    clipboard.setPrimaryClip(ClipData.newPlainText("TorPlayer", text))
 }
 
 private fun shareText(context: Context, text: String) {
