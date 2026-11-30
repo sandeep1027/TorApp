@@ -432,7 +432,7 @@
     <string name="writes_api_keys_and_tokens_into">कुंजियाँ और टोकन फ़ाइल में सादे टेक्स्ट में लिखे जाते हैं।</string>
     <string name="export_backup">बैकअप निर्यात करें</string>
     <string name="import_backup">बैकअप आयात करें</string>
-    <string name="backups_include_the_queue_history_and">बैकअप में कतार, इतिहास और सेटिंग्स हैं। बहाल करने पर इस डिवाइस की कुंजियाँ बनी रहती हैं।</string>
+    <string name="backups_include_the_queue_history_and">बैकअप में कतार, इतिहास, सेटिंग, पसंदीदा और सहेजी गई खोजें शामिल हैं। पुनर्स्थापना पर इस डिवाइस की कुंजियाँ बनी रहती हैं।</string>
     <string name="about">परिचय</string>
     <string name="torapp_is_a_native_android_torrent">TorPlayer torlink से प्रेरित एक नेटिव Android टोरेंट क्लाइंट है। खोज, डाउनलोड, सीडिंग और प्लेबैक इसी डिवाइस पर होते हैं।</string>
     <string name="engine_libtorrent4j_libtorrent_player_androidx_media3">इंजन: libtorrent4j (libtorrent) · प्लेयर: AndroidX Media3 ExoPlayer</string>
@@ -668,4 +668,8 @@
     <string name="search_removed">सहेजी गई खोज हटाई गई</string>
     <string name="save_title">“%1$s” सहेजें</string>
     <string name="saved_title">“%1$s” सहेजा गया</string>
+    <string name="not_enough_space">पर्याप्त जगह नहीं है</string>
+    <string name="not_enough_space_body">इसके लिए %1$s चाहिए, पर बाकी डाउनलोड पूरे होने पर सिर्फ़ %2$s खाली रहेगा।</string>
+    <string name="continue_anyway">फिर भी जारी रखें</string>
+    <string name="low_space_notice">जगह कम है: %1$s को अभी %2$s चाहिए, %3$s खाली है</string>
 </resources>

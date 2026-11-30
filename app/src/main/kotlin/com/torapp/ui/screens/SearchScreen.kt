@@ -1,5 +1,6 @@
 package com.torapp.ui.screens
 
+import com.torapp.data.SpaceWarning
 import com.torapp.data.SavedList
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Star
@@ -191,7 +192,20 @@ fun SearchScreen(
     val best = remember(results, state.submittedQuery) {
         bestMatch(results, state.submittedQuery)
     }
-    val stream: (TorrentResult) -> Unit = { result ->
+    // A download waiting on the answer to "there is not enough space".
+    var tight by remember { mutableStateOf<Pair<SpaceWarning, () -> Unit>?>(null) }
+    val ifItFits: (TorrentResult, () -> Unit) -> Unit = { result, action ->
+        val warning = viewModel.spaceWarning(result)
+        if (warning == null) {
+            action()
+        } else {
+            tight = warning to {
+                viewModel.acceptSpaceWarning(result)
+                action()
+            }
+        }
+    }
+    val startStream: (TorrentResult) -> Unit = { result ->
         val queued = downloads.firstOrNull { it.id.equals(result.infoHash, ignoreCase = true) }
         if (queued?.status == DownloadStatus.SELECTING) {
             // Its files have not been chosen yet.
@@ -199,6 +213,15 @@ fun SearchScreen(
         } else {
             viewModel.startForStreaming(result)
             onStream(queued?.id ?: result.infoHash)
+        }
+    }
+    val stream: (TorrentResult) -> Unit = { result ->
+        ifItFits(result) { startStream(result) }
+    }
+    val download: (TorrentResult) -> Unit = { result ->
+        ifItFits(result) {
+            viewModel.addDownload(result)
+            onNotice(str(R.string.added, truncate(cleanText(result.name), 40)))
         }
     }
 
@@ -236,9 +259,8 @@ fun SearchScreen(
             result = result,
             nowSeconds = nowSeconds,
             onDownload = {
-                viewModel.addDownload(result)
                 close()
-                onNotice(str(R.string.added, truncate(cleanText(result.name), 40)))
+                download(result)
             },
             onStream = if (result.isWatchable) {
                 {
@@ -537,10 +559,7 @@ fun SearchScreen(
                             canDownload = hash !in queuedIds,
                             nowSeconds = nowSeconds,
                             onClick = { selected = result },
-                            onDownload = {
-                                viewModel.addDownload(result)
-                                onNotice(str(R.string.added, truncate(cleanText(result.name), 40)))
-                            },
+                            onDownload = { download(result) },
                             onStream = if (result.isWatchable) {
                                 { stream(result) }
                             } else {
@@ -604,6 +623,31 @@ fun SearchScreen(
                 debridResult = null
                 selected = null
                 onOpenSettings()
+            },
+        )
+    }
+
+    tight?.let { (warning, goAhead) ->
+        AlertDialog(
+            onDismissRequest = { tight = null },
+            title = { Text(str(R.string.not_enough_space)) },
+            text = {
+                Text(
+                    str(
+                        R.string.not_enough_space_body,
+                        formatBytes(warning.neededBytes),
+                        formatBytes(warning.freeBytes),
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    tight = null
+                    goAhead()
+                }) { Text(str(R.string.continue_anyway)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { tight = null }) { Text(str(R.string.cancel)) }
             },
         )
     }

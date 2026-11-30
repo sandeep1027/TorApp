@@ -375,6 +375,15 @@ fun PlayerScreen(
             context,
             OffsetRenderersFactory(context) { subtitleOffsetState.micros() },
         )
+        // Pauses for calls and for other apps that start playing, and lowers the
+        // volume for short sounds such as directions.
+        builder.setAudioAttributes(
+            androidx.media3.common.AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            true,
+        )
         if (stream) {
             // Start as soon as a little is buffered; the rest arrives behind it.
             builder.setLoadControl(

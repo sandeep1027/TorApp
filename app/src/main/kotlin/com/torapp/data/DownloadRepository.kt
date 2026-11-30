@@ -1,5 +1,8 @@
 package com.torapp.data
 
+import com.torapp.core.format.formatBytes
+import com.torapp.core.transfer.spaceShortfall
+import java.util.Collections
 import com.torapp.core.transfer.StallWatch
 import com.torapp.core.transfer.Sample
 import com.torapp.core.transfer.Health
@@ -833,6 +836,49 @@ class DownloadRepository(
         _downloads.update { list -> list.filterNot { it.id == id } }
         schedulePersist()
         return true
+    }
+
+    /** Downloads already compared with the free space, so each is mentioned once. */
+    private val spaceChecked = Collections.synchronizedSet(HashSet<String>())
+
+    private fun freeBytes(dir: File): Long? =
+        runCatching { StatFs(dir.absolutePath).availableBytes }.getOrNull()
+
+    /**
+     * Whether starting something of [sizeBytes] would not fit beside what is
+     * still to come for the other downloads. Null when it fits or is unknown.
+     */
+    fun spaceWarning(id: String, sizeBytes: Long): SpaceWarning? {
+        // Already queued or finished: nothing new will be written for it.
+        if (_downloads.value.any { it.id == id } || _history.value.any { it.id == id }) {
+            return null
+        }
+        val free = freeBytes(settings.ensureDownloadDir()) ?: return null
+        val coming = _downloads.value
+            .filter { it.status != DownloadStatus.SEEDING }
+            .sumOf { (it.totalBytes - it.downloadedBytes).coerceAtLeast(0) }
+        val available = (free - coming).coerceAtLeast(0)
+        if (spaceShortfall(sizeBytes, available) <= 0) return null
+        return SpaceWarning(sizeBytes, available)
+    }
+
+    /** The person has been warned about this one and goes ahead. */
+    fun acceptSpaceWarning(id: String) {
+        spaceChecked.add(id)
+    }
+
+    private fun checkSpace(record: DownloadRecord, total: Long, remaining: Long) {
+        if (total <= 0 || !spaceChecked.add(record.id)) return
+        val free = freeBytes(File(record.dir)) ?: return
+        if (spaceShortfall(remaining, free) <= 0) return
+        _notices.tryEmit(
+            str(
+                R.string.low_space_notice,
+                record.name,
+                formatBytes(remaining),
+                formatBytes(free),
+            ),
+        )
     }
 
     suspend fun storageUsage(): StorageUsage = withContext(Dispatchers.IO) {
@@ -1769,6 +1815,8 @@ class DownloadRepository(
                     ) {
                         finished.add(record.id)
                     }
+                    // Sizes of magnets are only known once the transfer has begun.
+                    if (stats.total > 0) checkSpace(record, total, remaining)
                     // In case the announcement of the file list was missed.
                     val paths = record.filePaths.ifEmpty { engine.filePaths(record.id) }
                     samples[record.id] = Sample(

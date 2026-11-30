@@ -28,6 +28,9 @@ The business logic lives in a pure-Kotlin `:core` module with no Android imports
 - **Lock-screen, headset and car controls** for playback
 - **Swipe** a download right to pause or resume, left to remove, with Undo
 - **Multi-select** in Downloads and Library: press and hold, then pause, remove, favourite or share
+- Playback **pauses for calls** and other audio
+- A **low storage warning** before a download that will not fit
+- Backups include favourites and saved searches
 - **Favourites** in the Library, and **saved searches** one tap away on Home and Search
 - One Filters sheet: quality, sort (size / seeders / source / added), alive-only and words in the title
 - **Home screen**: continue watching, active downloads, episodes of followed series and recent additions

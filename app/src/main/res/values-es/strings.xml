@@ -432,7 +432,7 @@
     <string name="writes_api_keys_and_tokens_into">Escribe las claves y tokens en el archivo como texto plano.</string>
     <string name="export_backup">Exportar copia</string>
     <string name="import_backup">Importar copia</string>
-    <string name="backups_include_the_queue_history_and">La copia incluye la cola, el historial y los ajustes. Al restaurar se conservan las claves de este dispositivo.</string>
+    <string name="backups_include_the_queue_history_and">Las copias incluyen la cola, el historial, los ajustes, los favoritos y las búsquedas guardadas. Al restaurar se conservan las claves de este dispositivo.</string>
     <string name="about">Acerca de</string>
     <string name="torapp_is_a_native_android_torrent">TorPlayer es un cliente torrent nativo para Android inspirado en torlink. La búsqueda, las descargas, la siembra y la reproducción ocurren en este dispositivo.</string>
     <string name="engine_libtorrent4j_libtorrent_player_androidx_media3">Motor: libtorrent4j (libtorrent) · Reproductor: AndroidX Media3 ExoPlayer</string>
@@ -668,4 +668,8 @@
     <string name="search_removed">Búsqueda guardada quitada</string>
     <string name="save_title">Guardar «%1$s»</string>
     <string name="saved_title">«%1$s» guardado</string>
+    <string name="not_enough_space">No hay espacio suficiente</string>
+    <string name="not_enough_space_body">Se necesitan %1$s, pero solo quedan %2$s libres cuando terminen las demás descargas.</string>
+    <string name="continue_anyway">Continuar de todos modos</string>
+    <string name="low_space_notice">Poco espacio: a %1$s le faltan %2$s y quedan %3$s</string>
 </resources>

@@ -28,6 +28,12 @@ class SavedList(context: Context, file: String) {
 
     fun toggle(value: String) = set(value, !contains(value))
 
+    /** Put back a list from a backup. */
+    @Synchronized
+    fun replaceAll(values: List<String>) {
+        store(values.map(::clean).filter { it.isNotEmpty() }.distinctBy { it.lowercase() })
+    }
+
     private fun clean(value: String) = value.replace('\n', ' ').trim()
 
     private fun store(next: List<String>) {

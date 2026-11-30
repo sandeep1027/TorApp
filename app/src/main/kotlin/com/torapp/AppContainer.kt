@@ -64,7 +64,7 @@ class AppContainer(context: Context) {
         repository,
         scope,
     )
-    val backupManager = BackupManager(appContext, settings, repository)
+    val backupManager = BackupManager(appContext, settings, repository, savedSearches, favourites)
     val metadata = com.torapp.data.MetadataRepository(appContext, fetcher, settings)
     val subtitleRepository = SubtitleRepository(appContext, fetcher, settings)
     val updateChecker = UpdateChecker(fetcher)

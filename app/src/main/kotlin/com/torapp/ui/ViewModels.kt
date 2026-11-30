@@ -253,6 +253,12 @@ class SearchViewModel(
         )
     }
 
+    fun spaceWarning(result: TorrentResult) =
+        repository.spaceWarning(result.infoHash, result.sizeBytes)
+
+    fun acceptSpaceWarning(result: TorrentResult) =
+        repository.acceptSpaceWarning(result.infoHash)
+
     fun startForStreaming(result: TorrentResult) {
         repository.startForStreaming(
             id = result.infoHash,

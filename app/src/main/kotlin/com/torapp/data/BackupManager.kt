@@ -17,12 +17,17 @@ data class BackupEnvelope(
     val settings: AppSettings,
     val downloads: List<DownloadRecord> = emptyList(),
     val history: List<HistoryRecord> = emptyList(),
+    /** Absent from older backups, which then leave the present lists alone. */
+    val savedSearches: List<String>? = null,
+    val favourites: List<String>? = null,
 )
 
 class BackupManager(
     context: Context,
     private val settings: SettingsStore,
     private val repository: DownloadRepository,
+    private val savedSearches: SavedList,
+    private val favourites: SavedList,
 ) {
     private val resolver = context.applicationContext.contentResolver
     private val json = Json {
@@ -42,6 +47,8 @@ class BackupManager(
                 },
                 downloads = repository.downloads.value,
                 history = repository.history.value,
+                savedSearches = savedSearches.items.value,
+                favourites = favourites.items.value,
             )
             resolver.openOutputStream(uri)?.use { out ->
                 out.write(json.encodeToString(backup).toByteArray())
@@ -59,6 +66,8 @@ class BackupManager(
 
             settings.replaceAll(backup.settings.keepingSecretsFrom(settings.current))
             repository.replaceFromBackup(backup.downloads, backup.history)
+            backup.savedSearches?.let(savedSearches::replaceAll)
+            backup.favourites?.let(favourites::replaceAll)
             true
         }.getOrDefault(false)
     }
