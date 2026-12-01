@@ -435,6 +435,8 @@
     <string name="import_backup">Import backup</string>
     <string name="backups_include_the_queue_history_and">Backups include the queue, history, settings, favourites and saved searches. Keys already on this device are kept when you restore.</string>
     <string name="about">About</string>
+    <string name="developed_by_sandeep">Developed by sandeep</string>
+    <string name="inspired_by_torlink_by_baairon">Inspired by torlink by baairon</string>
     <string name="torapp_is_a_native_android_torrent">TorPlayer is a native Android torrent client inspired by torlink. Search, downloads, seeding and playback happen on this device.</string>
     <string name="engine_libtorrent4j_libtorrent_player_androidx_media3">Engine: libtorrent4j (libtorrent) · Player: AndroidX Media3 ExoPlayer</string>
     <string name="sources_fitgirl_yts_the_pirate_bay">Sources: FitGirl, YTS, The Pirate Bay, EZTV, Nyaa, SubsPlease, BitTorrented</string>

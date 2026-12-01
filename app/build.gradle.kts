@@ -32,8 +32,8 @@ android {
         applicationId = "com.torapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "0.30.0"
+        versionCode = 33
+        versionName = "0.31.0"
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
 
         vectorDrawables {

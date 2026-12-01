@@ -434,6 +434,8 @@
     <string name="import_backup">बैकअप आयात करें</string>
     <string name="backups_include_the_queue_history_and">बैकअप में कतार, इतिहास, सेटिंग, पसंदीदा और सहेजी गई खोजें शामिल हैं। पुनर्स्थापना पर इस डिवाइस की कुंजियाँ बनी रहती हैं।</string>
     <string name="about">परिचय</string>
+    <string name="developed_by_sandeep">sandeep द्वारा विकसित</string>
+    <string name="inspired_by_torlink_by_baairon">baairon के torlink से प्रेरित</string>
     <string name="torapp_is_a_native_android_torrent">TorPlayer torlink से प्रेरित एक नेटिव Android टोरेंट क्लाइंट है। खोज, डाउनलोड, सीडिंग और प्लेबैक इसी डिवाइस पर होते हैं।</string>
     <string name="engine_libtorrent4j_libtorrent_player_androidx_media3">इंजन: libtorrent4j (libtorrent) · प्लेयर: AndroidX Media3 ExoPlayer</string>
     <string name="sources_fitgirl_yts_the_pirate_bay">स्रोत: FitGirl, YTS, The Pirate Bay, EZTV, Nyaa, SubsPlease, BitTorrented</string>

@@ -1,5 +1,6 @@
 package com.torapp.ui.screens
 
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import com.torapp.data.dnsAddress
@@ -966,6 +967,8 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Credits()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
                     text = str(R.string.engine_libtorrent4j_libtorrent_player_androidx_media3),
                     style = MaterialTheme.typography.bodySmall,
@@ -988,6 +991,22 @@ fun SettingsScreen(
 }
 
 private const val GROUP_ANIMATION_MILLIS = 300L
+
+/** Who made the app, and what it grew from. */
+@Composable
+private fun Credits() {
+    val browser = LocalUriHandler.current
+    // A device without a browser, such as some TV boxes, must not crash.
+    fun open(address: String) {
+        runCatching { browser.openUri(address) }
+    }
+    TextButton(onClick = { open("https://github.com/sandeep1027") }) {
+        Text(str(R.string.developed_by_sandeep))
+    }
+    TextButton(onClick = { open("https://github.com/baairon/torlink") }) {
+        Text(str(R.string.inspired_by_torlink_by_baairon))
+    }
+}
 
 /** One row of the settings page, which opens to show its controls. */
 @Composable

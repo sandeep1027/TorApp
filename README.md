@@ -142,4 +142,12 @@ The package name is `com.torapp`, from the app's earlier name, TorApp.
 
 ## Credits and licence
 
-Inspired by [torlink](https://github.com/baairon/torlink) by baairon. TorPlayer is a separate Android implementation, released under the [MIT licence](LICENSE).
+Developed by [sandeep](https://github.com/sandeep1027).
+
+- Inspired by [torlink](https://github.com/baairon/torlink) by baairon. TorPlayer is a separate Android implementation.
+- Built with [libtorrent4j](https://github.com/aldenml/libtorrent4j) and [libtorrent](https://libtorrent.org), AndroidX Media3 and Jetpack Compose, and [OkHttp](https://square.github.io/okhttp/).
+- This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+There is also a version for [iPhone and iPad](https://github.com/sandeep1027/TorPlayer-iOS).
+
+Released under the [MIT licence](LICENSE).
