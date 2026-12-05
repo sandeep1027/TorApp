@@ -90,6 +90,8 @@ import com.torapp.data.DownloadRecord
 import com.torapp.data.DownloadStatus
 import com.torapp.data.isMediaFile
 import com.torapp.ui.DownloadsViewModel
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.torapp.ui.components.EmptyState
 import com.torapp.ui.components.focusOutline
 import com.torapp.ui.components.PageHeader
@@ -120,6 +122,8 @@ fun DownloadsScreen(
     /** The download whose details are shown beside the list, if any. */
     chosenId: String? = null,
 ) {
+    val haptic = LocalHapticFeedback.current
+    val tick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
     val hidden by viewModel.hidden.collectAsStateWithLifecycle()
     var picked by rememberSaveable { mutableStateOf(listOf<String>()) }
     var removingPicked by remember { mutableStateOf(false) }
@@ -211,7 +215,7 @@ fun DownloadsScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(listed, key = { it.id }) { record ->
                     SwipeRow(
@@ -247,8 +251,14 @@ fun DownloadsScreen(
                     ) {
                         DownloadCard(
                             record = record,
-                            onPause = { viewModel.pause(record.id) },
-                            onResume = { viewModel.resume(record.id) },
+                            onPause = {
+                                tick()
+                                viewModel.pause(record.id)
+                            },
+                            onResume = {
+                                tick()
+                                viewModel.resume(record.id)
+                            },
                             onRetry = { viewModel.retry(record.id) },
                             onCancel = { removing = record },
                             onStream = {
@@ -409,7 +419,7 @@ private fun FilePickerDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onPick(choice.path) }
-                            .padding(vertical = 10.dp),
+                            .padding(vertical = 12.dp),
                     ) {
                         Text(
                             choice.name,
@@ -652,7 +662,7 @@ private fun DownloadCard(
         },
     ) {
         Column(
-            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 14.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
@@ -737,7 +747,7 @@ private fun DownloadCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(end = 8.dp)
-                    .height(6.dp)
+                    .height(8.dp)
                     .clip(CircleShape),
                 color = statusColor,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,

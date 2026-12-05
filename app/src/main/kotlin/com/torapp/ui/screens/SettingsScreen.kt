@@ -1034,7 +1034,7 @@ private fun SettingsGroup(
                 )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Column(modifier = Modifier.weight(1f)) {
@@ -1111,7 +1111,7 @@ private fun DebridAccountRow(
             },
         ) { Text(str(R.string.check, provider.label())) }
         if (loading) {
-            CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
+            CircularProgressIndicator(modifier = Modifier.height(20.dp), strokeWidth = 2.dp)
         }
         status?.let {
             Text(

@@ -11,7 +11,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ListItem
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -401,7 +404,7 @@ internal fun PlayerControlsOverlay(
 
             Row(
                 modifier = Modifier.align(Alignment.Center),
-                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (hasPrevious || hasNext) {
@@ -422,12 +425,12 @@ internal fun PlayerControlsOverlay(
                             modifier = Modifier
                                 .size(76.dp)
                                 .focusOutline(CircleShape)
-                                .background(Scrim.copy(alpha = 0.55f), CircleShape),
+                                .background(MaterialTheme.colorScheme.primary, CircleShape),
                         ) {
                             Icon(
                                 if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (isPlaying) str(R.string.pause) else str(R.string.play),
-                                tint = Color.White,
+                                tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(48.dp),
                             )
                         }
@@ -464,33 +467,29 @@ internal fun PlayerControlsOverlay(
                     .navigationBarsPadding()
                     .displayCutoutPadding()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                val chapter = chapters.lastOrNull { it.startMs <= position }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = formatTime(position) + " / " +
-                            if (duration > 0L) formatTime(duration) else "--:--",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White,
-                    )
                     if (stream != null) {
                         Surface(color = Color.White.copy(alpha = 0.14f), shape = CircleShape) {
                             Text(
                                 text = stream.summary,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = Color.White,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             )
                         }
                     }
-                    val chapter = chapters.lastOrNull { it.startMs <= position }
                     if (chapters.isNotEmpty()) {
-                        TextButton(onClick = onChapters) {
+                        PlayerChip(onClick = onChapters) {
                             Text(
                                 chapter?.title?.ifBlank { null } ?: str(R.string.chapters),
+                                style = MaterialTheme.typography.labelMedium,
                                 color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -500,32 +499,73 @@ internal fun PlayerControlsOverlay(
                     }
                     Spacer(Modifier.weight(1f))
                     // The usual length of a series opening.
-                    TextButton(onClick = { onSeekBy(SKIP_INTRO_MS) }) {
-                        Text("+85s", color = Color.White)
+                    PlayerChip(onClick = { onSeekBy(SKIP_INTRO_MS) }) {
+                        Text("+85 s", style = MaterialTheme.typography.labelMedium, color = Color.White)
                     }
-                    TextButton(onClick = onResize) {
+                    PlayerChip(onClick = onResize) {
                         Icon(
                             Icons.Rounded.AspectRatio,
                             contentDescription = str(R.string.resize),
                             tint = Color.White,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(20.dp),
                         )
-                        Text("  " + resizeLabel(resizeMode), color = Color.White)
+                        Text(
+                            resizeLabel(resizeMode),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                        )
                     }
                 }
-                SeekBar(
-                    chapters = chapters,
-                    position = position,
-                    duration = duration,
-                    buffered = buffered,
-                    downloaded = stream?.downloaded,
-                    onScrub = onScrub,
-                    onScrubFinished = onScrubFinished,
-                    onSeekBy = onSeekBy,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = formatTime(position),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                        modifier = Modifier.widthIn(min = 48.dp),
+                    )
+                    SeekBar(
+                        chapters = chapters,
+                        position = position,
+                        duration = duration,
+                        buffered = buffered,
+                        downloaded = stream?.downloaded,
+                        onScrub = onScrub,
+                        onScrubFinished = onScrubFinished,
+                        onSeekBy = onSeekBy,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = if (duration > 0L) formatTime(duration) else "--:--",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Muted,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.widthIn(min = 48.dp),
+                    )
+                }
             }
         }
     }
+}
+
+/** A small rounded button for the extras under the picture. */
+@Composable
+private fun PlayerChip(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier = Modifier
+            .heightIn(min = 44.dp)
+            .focusOutline(CircleShape)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.14f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        content = content,
+    )
 }
 
 @Composable
@@ -541,7 +581,8 @@ private fun ControlButton(
         enabled = enabled,
         modifier = Modifier
             .size(size.dp)
-            .focusOutline(CircleShape),
+            .focusOutline(CircleShape)
+            .then(if (size > 48) Modifier.background(Scrim.copy(alpha = 0.35f), CircleShape) else Modifier),
     ) {
         Icon(
             icon,
@@ -563,6 +604,7 @@ private fun SeekBar(
     onScrub: (Long) -> Unit,
     onScrubFinished: () -> Unit,
     onSeekBy: (Long) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val scrub by rememberUpdatedState(onScrub)
@@ -573,9 +615,8 @@ private fun SeekBar(
         if (duration > 0L) (value.toFloat() / duration).coerceIn(0f, 1f) else 0f
 
     Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(36.dp)
+        modifier = modifier
+            .height(48.dp)
             .onFocusChanged { focused = it.isFocused }
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
@@ -623,7 +664,7 @@ private fun SeekBar(
     ) {
         val inset = 8.dp.toPx()
         val width = size.width - inset * 2
-        val thickness = if (dragging || focused) 8.dp.toPx() else 5.dp.toPx()
+        val thickness = if (dragging || focused) 8.dp.toPx() else 4.dp.toPx()
         val top = center.y - thickness / 2
         fun bar(share: Float, color: Color) {
             if (share <= 0f) return
@@ -648,7 +689,7 @@ private fun SeekBar(
         }
         drawCircle(
             color = accent,
-            radius = if (dragging || focused) 11.dp.toPx() else 7.dp.toPx(),
+            radius = if (dragging || focused) 12.dp.toPx() else 8.dp.toPx(),
             center = Offset(inset + width * fraction(position), center.y),
         )
     }
@@ -754,7 +795,7 @@ internal fun BufferingStatus(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (stream?.paused != true) {
             CircularProgressIndicator(
@@ -766,7 +807,7 @@ internal fun BufferingStatus(
         if (stream != null) {
             Surface(color = Scrim.copy(alpha = 0.75f), shape = RoundedCornerShape(12.dp)) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
@@ -806,7 +847,7 @@ internal fun GestureFeedback(mode: GestureMode, text: String, modifier: Modifier
         Row(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(
                 imageVector = when (mode) {
@@ -835,7 +876,7 @@ internal fun PlaybackError(
     Column(
         modifier = modifier.padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(
             Icons.Rounded.ErrorOutline,

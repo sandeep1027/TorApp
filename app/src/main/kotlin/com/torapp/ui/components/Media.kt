@@ -127,7 +127,7 @@ fun MediaInfoPanel(info: MediaInfo, modifier: Modifier = Modifier) {
                 info.posterUrl,
                 Modifier
                     .size(width = 84.dp, height = 126.dp)
-                    .clip(RoundedCornerShape(10.dp)),
+                    .clip(RoundedCornerShape(12.dp)),
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(info.title, style = MaterialTheme.typography.titleMedium)

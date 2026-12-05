@@ -287,7 +287,7 @@ private fun DetailsHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 4.dp, end = 6.dp, top = 4.dp),
+            .padding(start = 4.dp, end = 8.dp, top = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack) {
@@ -367,7 +367,7 @@ private fun ProgressCard(detail: TorrentDetail) {
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
@@ -466,18 +466,18 @@ private fun FilesTab(
         ) {
             OutlinedButton(
                 onClick = { draft = detail.files.associate { it.index to FilePriority.NORMAL } },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) { Text(str(R.string.all)) }
             OutlinedButton(
                 onClick = { draft = detail.files.associate { it.index to FilePriority.IGNORE } },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) { Text(str(R.string.none)) }
             Button(
                 onClick = {
                     onApply(detail.files.map { effective[it.index] ?: FilePriority.NORMAL })
                     draft = emptyMap()
                 },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) { Text(str(R.string.apply)) }
             TextButton(onClick = { draft = emptyMap() }) { Text(str(R.string.reset)) }
         }
@@ -529,7 +529,7 @@ private fun FileRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Checkbox(
@@ -568,7 +568,7 @@ private fun FileRow(
                 label = { Text(priorityLabel(priority)) },
                 leadingIcon = {
                     if (priority == FilePriority.HIGH) {
-                        Icon(Icons.Rounded.CheckCircle, null, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Rounded.CheckCircle, null, modifier = Modifier.size(16.dp))
                     }
                 },
             )
@@ -592,19 +592,19 @@ private fun TrackersTab(
             Button(
                 onClick = onEdit,
                 enabled = detail.canModify,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.size(6.dp))
+                Spacer(Modifier.size(8.dp))
                 Text(str(R.string.edit_trackers))
             }
             OutlinedButton(
                 onClick = onReannounce,
                 enabled = detail.canModify,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.size(6.dp))
+                Spacer(Modifier.size(8.dp))
                 Text(str(R.string.reannounce))
             }
         }
@@ -734,7 +734,7 @@ private fun PeerRow(peer: TorrentPeer) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 StatPill(Icons.Rounded.Download, formatBytesPerSec(peer.downloadSpeed.toLong()), Good)
                 StatPill(Icons.Rounded.Storage, "${(peer.progress * 100).toInt()}%")
                 StatPill(Icons.Rounded.Schedule, str(R.string.downloaded_from_peer, formatBytes(peer.downloaded)))

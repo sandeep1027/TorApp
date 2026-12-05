@@ -153,7 +153,7 @@ fun DebridActionDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(str(R.string.debrid, title), maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (providers.isEmpty()) {
                     Text(
                         str(R.string.add_a_torbox_or_real_debrid),
@@ -283,10 +283,10 @@ fun DebridActionDialog(
 
                 if (busy) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         Text(progress.ifBlank { str(R.string.working) }, style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -311,9 +311,9 @@ private fun FileRow(file: DebridFile, checked: Boolean, onToggle: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onToggle)
-            .padding(vertical = 6.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Checkbox(checked = checked, onCheckedChange = null)
         Column(modifier = Modifier.weight(1f)) {

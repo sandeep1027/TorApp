@@ -1139,7 +1139,7 @@ fun PlayerScreen(
                         .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
                         .padding(end = 24.dp, bottom = 104.dp),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = Color.Black.copy(alpha = 0.86f),
                 ) {
                     Row(

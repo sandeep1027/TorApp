@@ -160,7 +160,7 @@ fun HomeScreen(
                         AssistChip(
                             onClick = { onSavedSearch(query) },
                             label = { Text(query, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            leadingIcon = { Icon(Icons.Rounded.Star, null, Modifier.size(18.dp)) },
+                            leadingIcon = { Icon(Icons.Rounded.Star, null, Modifier.size(20.dp)) },
                         )
                     }
                 }
@@ -191,7 +191,7 @@ fun HomeScreen(
             item { SectionTitle(str(R.string.new_episodes), onCalendar) }
             items(episodes) { episode ->
                 HomeCard(onClick = onCalendar) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Text(episode.show, style = MaterialTheme.typography.titleSmall)
                         val day = runCatching {
                             LocalDate.parse(episode.date).format(
@@ -285,7 +285,7 @@ private fun ContinueCard(entry: ResumeEntry, onClick: () -> Unit) {
                 File(entry.path),
                 Modifier
                     .size(width = 84.dp, height = 52.dp)
-                    .clip(RoundedCornerShape(10.dp)),
+                    .clip(RoundedCornerShape(12.dp)),
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -315,7 +315,7 @@ private fun ActiveRow(record: DownloadRecord, onClick: () -> Unit) {
     HomeCard(onClick) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 cleanText(record.name),
@@ -351,14 +351,14 @@ private fun RecentTile(record: HistoryRecord, onPlay: (String) -> Unit) {
     Column(
         modifier = Modifier
             .width(112.dp)
-            .focusOutline(RoundedCornerShape(10.dp))
+            .focusOutline(RoundedCornerShape(12.dp))
             .clickable(enabled = media.isNotEmpty()) { onPlay(record.id) },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         val shape = Modifier
             .fillMaxWidth()
             .aspectRatio(2f / 3f)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
         if (info?.posterUrl != null) {
             Poster(info.posterUrl, shape)
         } else {

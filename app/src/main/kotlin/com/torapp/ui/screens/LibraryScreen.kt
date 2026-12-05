@@ -317,7 +317,7 @@ fun LibraryScreen(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (history.isNotEmpty()) {
                     item(key = "filters") {
@@ -701,7 +701,7 @@ private fun LibraryCard(
                 Box(
                     modifier = Modifier
                         .size(width = 88.dp, height = 56.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .combinedClickable(
                             onClick = {
                                 if (selecting) onSelect() else if (media.isNotEmpty()) onPlay()
@@ -735,7 +735,7 @@ private fun LibraryCard(
                     Spacer(Modifier.height(4.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         SourceTag(SourceId.fromKey(record.source.orEmpty()))
                         record.provider?.let {
@@ -810,7 +810,7 @@ internal fun ContinueRow(
                 Column(
                     modifier = Modifier
                         .width(168.dp)
-                        .focusOutline(RoundedCornerShape(10.dp))
+                        .focusOutline(RoundedCornerShape(12.dp))
                         .clickable { onContinue(entry.id, entry.path, streaming) },
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -818,7 +818,7 @@ internal fun ContinueRow(
                         File(entry.path),
                         Modifier
                             .size(width = 168.dp, height = 94.dp)
-                            .clip(RoundedCornerShape(10.dp)),
+                            .clip(RoundedCornerShape(12.dp)),
                     )
                     LinearProgressIndicator(
                         progress = { entry.fraction },
@@ -921,11 +921,11 @@ private fun PosterTile(
                     tint = Color.White,
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(6.dp)
+                        .padding(8.dp)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.55f))
                         .padding(4.dp)
-                        .size(18.dp),
+                        .size(20.dp),
                 )
             }
             if (progress >= 1f) {

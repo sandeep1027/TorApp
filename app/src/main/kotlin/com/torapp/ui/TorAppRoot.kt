@@ -894,7 +894,7 @@ fun TorAppRoot(
                 onDismissRequest = { showShare = false },
                 title = { Text(str(R.string.sharing_on_your_network)) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(session.name, style = MaterialTheme.typography.titleSmall)
                         Text(str(R.string.on_another_device_on_the_same))
                         SelectionContainer {
@@ -953,7 +953,7 @@ fun TorAppRoot(
                 },
                 title = { Text(str(R.string.update_available)) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             if (info.latestVersion.isNotBlank()) {
                                 str(R.string.installed_latest, info.currentVersion, info.latestVersion)

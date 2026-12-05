@@ -110,7 +110,7 @@ fun WatchlistScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(rules, key = { it.id }) { rule ->
                     WatchRuleCard(
@@ -192,8 +192,8 @@ private fun WatchRuleCard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onRun) {
-                    Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(6.dp))
+                    Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.size(8.dp))
                     Text(str(R.string.run_now))
                 }
                 IconButton(onClick = onEdit) {

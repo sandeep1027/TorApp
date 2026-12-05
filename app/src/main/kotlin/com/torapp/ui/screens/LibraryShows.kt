@@ -103,7 +103,7 @@ private fun ShowCard(show: Show, watchedCount: Int, expanded: Boolean, onToggle:
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val shape = Modifier.clip(RoundedCornerShape(10.dp))
+            val shape = Modifier.clip(RoundedCornerShape(12.dp))
             if (info?.posterUrl != null) {
                 Poster(
                     info.posterUrl,
@@ -150,7 +150,7 @@ private fun EpisodeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .focusOutline(RoundedCornerShape(10.dp))
+            .focusOutline(RoundedCornerShape(12.dp))
             .clickable(onClick = onPlay)
             .padding(start = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

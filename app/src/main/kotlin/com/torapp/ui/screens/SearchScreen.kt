@@ -131,6 +131,8 @@ import com.torapp.ui.SourceStatus
 import com.torapp.ui.components.DebridActionDialog
 import com.torapp.ui.components.Dot
 import com.torapp.ui.components.EmptyState
+import com.torapp.ui.components.SkeletonCard
+import com.torapp.ui.components.TickIconButton
 import com.torapp.ui.components.focusOutline
 import com.torapp.ui.components.PageHeader
 import com.torapp.ui.components.MediaInfoPanel
@@ -423,7 +425,7 @@ fun SearchScreen(
                             viewModel.searchRecent(query)
                         },
                         label = { Text(truncate(query, 24)) },
-                        leadingIcon = { Icon(Icons.Rounded.Star, null, Modifier.size(18.dp)) },
+                        leadingIcon = { Icon(Icons.Rounded.Star, null, Modifier.size(20.dp)) },
                     )
                 }
                 items(earlier, key = { it }) { query ->
@@ -433,7 +435,7 @@ fun SearchScreen(
                             viewModel.searchRecent(query)
                         },
                         label = { Text(truncate(query, 24)) },
-                        leadingIcon = { Icon(Icons.Rounded.History, null, Modifier.size(18.dp)) },
+                        leadingIcon = { Icon(Icons.Rounded.History, null, Modifier.size(20.dp)) },
                     )
                 }
                 if (earlier.isNotEmpty()) {
@@ -463,7 +465,7 @@ fun SearchScreen(
                             },
                         )
                     },
-                    leadingIcon = { Icon(Icons.Rounded.Tune, null, Modifier.size(18.dp)) },
+                    leadingIcon = { Icon(Icons.Rounded.Tune, null, Modifier.size(20.dp)) },
                 )
             }
             items(SearchCategory.entries.toList(), key = { it.name }) { category ->
@@ -483,20 +485,22 @@ fun SearchScreen(
 
         when {
             state.loading && results.isEmpty() -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(strokeWidth = 3.dp)
-                        Spacer(Modifier.height(14.dp))
-                        Text(
-                            text = if (state.submittedQuery.isBlank()) {
-                                str(R.string.loading_the_latest_releases)
-                            } else {
-                                str(R.string.searching_sources, state.done, state.total)
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = if (state.submittedQuery.isBlank()) {
+                            str(R.string.loading_the_latest_releases)
+                        } else {
+                            str(R.string.searching_sources, state.done, state.total)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    repeat(4) { SkeletonCard() }
                 }
             }
 
@@ -541,7 +545,7 @@ fun SearchScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (best != null) {
                         item(key = "best-match") {
@@ -768,12 +772,12 @@ private fun SearchStatusRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { showSources = !showSources }
-            .padding(horizontal = 20.dp, vertical = 6.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (state.loading) {
-            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
             Text(
                 text = str(R.string.searching_2, state.done, state.total),
                 style = MaterialTheme.typography.labelMedium,
@@ -791,7 +795,7 @@ private fun SearchStatusRow(
         }
         Spacer(Modifier.weight(1f))
         if (state.loading || showSources) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(state.perSource.entries.toList(), key = { it.key.key }) { (id, status) ->
                     SourceStatusChip(id, status)
                 }
@@ -812,9 +816,9 @@ private fun SourceStatusChip(id: SourceId, status: SourceStatus) {
         shape = CircleShape,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Dot(color = color, size = 6)
             Text(
@@ -871,7 +875,7 @@ private fun ResultCard(
                         )
                     }
                 }
-                Spacer(Modifier.height(7.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = cleanText(result.name),
                     style = MaterialTheme.typography.titleMedium,
@@ -879,8 +883,8 @@ private fun ResultCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (result.sizeBytes > 0) {
                         StatPill(Icons.Rounded.Storage, formatBytes(result.sizeBytes))
                     }
@@ -899,14 +903,14 @@ private fun ResultCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (onStream != null) {
-                    FilledIconButton(onClick = onStream, modifier = Modifier.size(44.dp)) {
+                    TickIconButton(onClick = onStream, modifier = Modifier.size(44.dp)) {
                         Icon(
                             Icons.Rounded.PlayArrow,
                             contentDescription = str(R.string.stream_action),
                         )
                     }
                 }
-                FilledIconButton(
+                TickIconButton(
                     // Streaming is the main action where it is offered.
                     colors = if (onStream != null) {
                         IconButtonDefaults.filledTonalIconButtonColors()
@@ -1004,7 +1008,7 @@ private fun ResultDetail(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SourceTag(result.source)
             Text(
@@ -1045,7 +1049,7 @@ private fun ResultDetail(
                     Icon(
                         if (titleSaved) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                         null,
-                        Modifier.size(18.dp),
+                        Modifier.size(20.dp),
                     )
                 },
             )
@@ -1076,21 +1080,21 @@ private fun ResultDetail(
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (onStream != null) {
                 Button(onClick = onStream, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(str(R.string.stream_action))
                 }
                 FilledTonalButton(onClick = onDownload, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Download, null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(str(R.string.download))
                 }
             } else {
                 Button(onClick = onDownload, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Download, null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(str(R.string.download))
                 }
@@ -1122,7 +1126,7 @@ private fun ResultDetail(
             }
         }
         OutlinedButton(onClick = onCopy, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.size(8.dp))
             Text(str(R.string.copy))
         }
@@ -1130,7 +1134,7 @@ private fun ResultDetail(
             onClick = onChooseFiles,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.size(8.dp))
             Text(str(R.string.choose_files_before_download))
         }
@@ -1139,7 +1143,7 @@ private fun ResultDetail(
                 onClick = onFollow,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.size(8.dp))
                 Text(
                     str(R.string.download_new_episodes_after) +
@@ -1152,7 +1156,7 @@ private fun ResultDetail(
                 onClick = onDebrid,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.size(8.dp))
                 Text(str(R.string.debrid_stream_or_download))
             }
