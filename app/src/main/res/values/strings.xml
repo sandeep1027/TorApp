@@ -684,4 +684,5 @@
     <string name="dns_failed">DNS lookup failed. Searches will not work until it does.</string>
     <string name="browser_dns_unsupported">This device’s browser cannot use your DNS setting.</string>
     <string name="encrypted_dns">Encrypted DNS (optional)</string>
+    <string name="swipe_sideways_for_speed">Swipe sideways to change speed</string>
 </resources>

@@ -308,6 +308,7 @@ fun PlayerScreen(
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var holding by remember { mutableStateOf(false) }
+    var holdSpeed by remember { mutableFloatStateOf(2f) }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     var chapters by remember { mutableStateOf<List<Chapter>>(emptyList()) }
     var showChapters by remember { mutableStateOf(false) }
@@ -1047,22 +1048,43 @@ fun PlayerScreen(
                     // Only worth doing while something is playing.
                     if (active && player.isPlaying) {
                         holding = true
+                        holdSpeed = 2f
                         player.setPlaybackSpeed(2f)
                     } else if (!active && holding) {
                         holding = false
                         player.setPlaybackSpeed(speed)
                     }
                 },
+                onHoldSlide = { share ->
+                    if (holding) {
+                        // Half the width either way covers 0.75x to 3x, in tenths.
+                        val next = ((2f + share * 2.5f) * 10).roundToInt().coerceIn(5, 30) / 10f
+                        if (next != holdSpeed) {
+                            holdSpeed = next
+                            player.setPlaybackSpeed(next)
+                        }
+                    }
+                },
             )
 
             if (holding) {
-                GestureFeedback(
-                    mode = GestureMode.SPEED,
-                    text = "2x",
+                Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 80.dp),
-                )
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GestureFeedback(
+                        mode = GestureMode.SPEED,
+                        text = if (holdSpeed % 1f == 0f) "${holdSpeed.toInt()}x" else "${holdSpeed}x",
+                    )
+                    Text(
+                        text = str(R.string.swipe_sideways_for_speed),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                    )
+                }
             }
 
             PlayerControlsOverlay(

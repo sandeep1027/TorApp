@@ -683,4 +683,5 @@
     <string name="dns_failed">La résolution DNS a échoué. Les recherches ne fonctionneront pas tant qu’il ne répond pas.</string>
     <string name="browser_dns_unsupported">Le navigateur de cet appareil ne peut pas utiliser votre réglage DNS.</string>
     <string name="encrypted_dns">DNS chiffré (facultatif)</string>
+    <string name="swipe_sideways_for_speed">Glissez sur les côtés pour changer la vitesse</string>
 </resources>

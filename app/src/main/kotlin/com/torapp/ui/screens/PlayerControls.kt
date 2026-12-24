@@ -1,5 +1,20 @@
 package com.torapp.ui.screens
 
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.AnimatedContent
 import com.torapp.R
 import com.torapp.i18n.str
 import android.app.Activity
@@ -162,9 +177,12 @@ internal fun PlayerGestureLayer(
     onZoom: (Float, Offset) -> Unit,
     /** True while a finger is held still, false when it lifts. */
     onHold: (Boolean) -> Unit,
+    /** How far a held finger has slid sideways, as a share of the width. */
+    onHoldSlide: (Float) -> Unit,
 ) {
     val currentOnZoom by rememberUpdatedState(onZoom)
     val currentOnHold by rememberUpdatedState(onHold)
+    val currentOnHoldSlide by rememberUpdatedState(onHoldSlide)
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnFeedback by rememberUpdatedState(onFeedback)
     val lastTap = remember { LongArray(1) }
@@ -218,7 +236,11 @@ internal fun PlayerGestureLayer(
                         }
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (pinching || held) {
-                            // Wait for the fingers to lift without doing anything else.
+                            // A held finger may slide to change the speed; a pinch does
+                            // nothing more.
+                            if (held && !pinching && change.pressed) {
+                                currentOnHoldSlide((change.position.x - start.x) / size.width)
+                            }
                             change.consume()
                             if (!change.pressed) up = true
                             continue
@@ -348,6 +370,7 @@ internal fun PlayerControlsOverlay(
     scrubbing: Boolean,
     onChapters: () -> Unit,
 ) {
+    val bar = remember { mutableStateOf(Rect.Zero) }
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
         Box(
             modifier = Modifier
@@ -427,12 +450,21 @@ internal fun PlayerControlsOverlay(
                                 .focusOutline(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary, CircleShape),
                         ) {
-                            Icon(
-                                if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (isPlaying) str(R.string.pause) else str(R.string.play),
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(48.dp),
-                            )
+                            AnimatedContent(
+                                targetState = isPlaying,
+                                transitionSpec = {
+                                    (scaleIn(initialScale = 0.6f) + fadeIn()) togetherWith
+                                        (scaleOut(targetScale = 0.6f) + fadeOut())
+                                },
+                                label = "playPause",
+                            ) { playing ->
+                                Icon(
+                                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playing) str(R.string.pause) else str(R.string.play),
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(48.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -448,15 +480,36 @@ internal fun PlayerControlsOverlay(
                 }
             }
 
-            if (scrubbing) {
+            AnimatedVisibility(
+                visible = scrubbing,
+                enter = fadeIn() + scaleIn(initialScale = 0.8f),
+                exit = fadeOut() + scaleOut(targetScale = 0.8f),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    // Only from below, so that its x is the bar's x.
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                    .padding(bottom = 112.dp)
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints.copy(minWidth = 0))
+                        val share = if (duration > 0L) {
+                            (position.toFloat() / duration).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        // The thumb travels between the bar's two insets.
+                        val inset = 8.dp.toPx()
+                        val thumb = bar.value.left + inset + (bar.value.width - inset * 2) * share
+                        layout(constraints.maxWidth, placeable.height) {
+                            val x = (thumb - placeable.width / 2f).toInt()
+                                .coerceIn(0, (constraints.maxWidth - placeable.width).coerceAtLeast(0))
+                            placeable.place(x, 0)
+                        }
+                    },
+            ) {
                 SeekPreview(
                     image = preview,
                     label = formatTime(position),
                     chapter = chapters.lastOrNull { it.startMs <= position }?.title.orEmpty(),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 108.dp),
                 )
             }
 
@@ -487,14 +540,23 @@ internal fun PlayerControlsOverlay(
                     }
                     if (chapters.isNotEmpty()) {
                         PlayerChip(onClick = onChapters) {
-                            Text(
-                                chapter?.title?.ifBlank { null } ?: str(R.string.chapters),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 160.dp),
-                            )
+                            AnimatedContent(
+                                targetState = chapter?.title?.ifBlank { null } ?: str(R.string.chapters),
+                                transitionSpec = {
+                                    (slideInVertically { it } + fadeIn()) togetherWith
+                                        (slideOutVertically { -it } + fadeOut())
+                                },
+                                label = "chapter",
+                            ) { name ->
+                                Text(
+                                    name,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 160.dp),
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.weight(1f))
@@ -536,7 +598,9 @@ internal fun PlayerControlsOverlay(
                         onScrub = onScrub,
                         onScrubFinished = onScrubFinished,
                         onSeekBy = onSeekBy,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .onGloballyPositioned { bar.value = it.boundsInRoot() },
                     )
                     Text(
                         text = if (duration > 0L) formatTime(duration) else "--:--",
